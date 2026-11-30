@@ -208,3 +208,28 @@ dialog input[type="number"] { width: 7em; }
   .tarjeta > footer { flex-wrap: wrap; }
   .ruta { flex-basis: 100%; }
 }
+
+/* Insignia «<48h»: el último release se publicó hace menos de 48 horas. */
+.insignia-nueva {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: 2px;
+  color: var(--acento-tinta);
+  background: linear-gradient(110deg, var(--acento) 35%, color-mix(in srgb, var(--acento) 55%, #fff) 50%, var(--acento) 65%);
+  background-size: 250% 100%;
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--acento) 55%, transparent);
+  animation: brillo 2.4s linear infinite, halo 2.4s ease-out infinite;
+}
+@keyframes brillo { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+@keyframes halo {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--acento) 55%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 6px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .insignia-nueva { animation: none; }
+}

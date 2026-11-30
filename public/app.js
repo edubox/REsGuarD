@@ -1,4 +1,4 @@
-import { bytes, relativo, fecha } from './formato.js';
+import { bytes, relativo, fecha, esReciente } from './formato.js';
 import { claveDePintado, haCambiado, textoDeBanda, avisoDeEstado, CADUCIDAD_AVISO } from './estado.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -60,7 +60,12 @@ function tarjeta(f) {
       dato('Próxima', f.activa ? relativo(f.proxima_copia ?? new Date().toISOString()) : '—', `cada ${f.frecuencia_horas} h`),
       dato('Espacio', bytes(total), `${bytes(f.bytes_instantaneas)} en instantáneas`),
       dato('Días disponibles', String(f.dias_disponibles), `${f.num_instantaneas} instantáneas · guarda ${f.dias_guardar} d`),
-      dato('Último release', f.release_tag || '—', f.bytes_release ? bytes(f.bytes_release) : null)),
+      dato('Último release', [
+        f.release_tag || '—',
+        f.release_tag && esReciente(f.release_fecha) &&
+          h('span', { class: 'insignia-nueva', title: 'Publicado hace menos de 48 horas' }, '<48h'),
+      ], [f.release_fecha && `publicado el ${fecha(f.release_fecha)}`, f.bytes_release && bytes(f.bytes_release)]
+        .filter(Boolean).join(' · ') || null)),
     h('footer', {},
       h('p', { class: 'ruta', title: f.ruta }, f.ruta ?? 'Sin carpeta de destino'),
       h('button', { type: 'button', class: 'discreto', 'data-id': f.id, 'data-accion': 'copiar', disabled: trabajando, onclick: (ev) => copiar(f, ev.currentTarget) }, 'Copiar ahora'),

@@ -199,7 +199,8 @@ export function crearGithub({
     }
   }
 
-  // Devuelve { id, tag } si ha descargado el release; null si no hay nada que hacer.
+  // Devuelve { id, tag, fecha } si ha descargado el release; { fecha } si es el
+  // mismo de antes pero aún no se sabía su fecha; null si no hay nada que hacer.
   // Un repo sin releases (404) no borra el que ya esté guardado.
   async function copiarRelease(fuente, { almacen, dirTrabajo }) {
     const r = await fetch(`${api}/repos/${fuente.owner}/${fuente.repo}/releases/latest`, {
@@ -217,7 +218,9 @@ export function crearGithub({
     const rel = await r.json();
     // Aunque sea el mismo release, si ya no está en el destino (carpeta nueva,
     // o alguien lo borró) hay que volver a guardarlo.
-    if (String(rel.id) === String(fuente.release_id) && await almacen.existe(fuente, 'release', 'release.json')) return null;
+    if (String(rel.id) === String(fuente.release_id) && await almacen.existe(fuente, 'release', 'release.json')) {
+      return fuente.release_fecha ? null : { fecha: rel.published_at ?? null };
+    }
 
     const dir = path.join(dirTrabajo, 'release');
     await fs.rm(dir, { recursive: true, force: true });
@@ -245,7 +248,7 @@ export function crearGithub({
     await fs.writeFile(path.join(dir, 'release.json'), JSON.stringify(meta, null, 2));
     await almacen.reemplazarDir(dir, fuente, 'release');
     await fs.rm(dir, { recursive: true, force: true });
-    return { id: String(rel.id), tag: meta.tag };
+    return { id: String(rel.id), tag: meta.tag, fecha: meta.publicado };
   }
 
   async function copiar(fuente, { almacen, dirTrabajo, marca, huella }) {
@@ -270,11 +273,12 @@ export function crearGithub({
     }
     try {
       const rel = await copiarRelease(fuente, { almacen, dirTrabajo });
-      if (rel) {
+      if (rel?.id) {
         cambios = true;
         parche.release_id = rel.id;
         parche.release_tag = rel.tag;
       }
+      if (rel) parche.release_fecha = rel.fecha;
     } catch (e) {
       await fs.rm(path.join(dirTrabajo, 'release'), { recursive: true, force: true });
       avisos.push({ motivo: 'release', detalle: e.detalle ?? e.message });

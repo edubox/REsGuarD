@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS fuentes(
   huella_wiki TEXT,
   release_id TEXT,
   release_tag TEXT,
+  release_fecha TEXT,
   clave_avisada TEXT,
   bytes_espejo INTEGER NOT NULL DEFAULT 0,
   bytes_instantaneas INTEGER NOT NULL DEFAULT 0,
@@ -43,7 +44,7 @@ CREATE TABLE IF NOT EXISTS ajustes(clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
 
 const CAMPOS = new Set([
   'frecuencia_horas', 'dias_guardar', 'activa', 'estado', 'motivo', 'estado_desde', 'ultima_ok',
-  'proxima_copia', 'huella_refs', 'huella_wiki', 'release_id', 'release_tag', 'clave_avisada',
+  'proxima_copia', 'huella_refs', 'huella_wiki', 'release_id', 'release_tag', 'release_fecha', 'clave_avisada',
   'bytes_espejo', 'bytes_instantaneas', 'bytes_release', 'num_instantaneas',
   'primera_instantanea', 'ultima_instantanea',
 ]);
@@ -53,6 +54,9 @@ export function abrirStore(ruta) {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.exec(ESQUEMA);
+  // Columnas añadidas después de la primera versión: una base antigua las gana al abrirse.
+  const columnas = new Set(db.prepare('PRAGMA table_info(fuentes)').all().map((c) => c.name));
+  if (!columnas.has('release_fecha')) db.exec('ALTER TABLE fuentes ADD COLUMN release_fecha TEXT');
 
   const fuente = (id) => db.prepare('SELECT * FROM fuentes WHERE id = ?').get(id) ?? null;
 

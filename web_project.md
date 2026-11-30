@@ -23,6 +23,7 @@ Copias de seguridad periódicas de repositorios públicos de GitHub (código, wi
 - [x] Licencia GPL, README y limpieza de datos de la máquina para publicar
 - [x] Publicado en GitHub
 - [x] Despliegue con Docker (Dockerfile, compose y comprobación automática en GitHub)
+- [x] Fecha de publicación del último release en la tarjeta, con insignia «<48h» si es reciente
 
 ## Tareas Pendientes
 

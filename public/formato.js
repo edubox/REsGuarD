@@ -21,3 +21,10 @@ export function fecha(iso) {
   if (!iso) return '—';
   return new Date(iso).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' });
 }
+
+// Si la fecha cae dentro de las últimas `horas` (por defecto 48).
+export function esReciente(iso, ahora = new Date(), horas = 48) {
+  if (!iso) return false;
+  // Una fecha inválida da NaN, y NaN < x es false.
+  return ahora.getTime() - new Date(iso).getTime() < horas * 3600 * 1000;
+}

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { bytes, relativo, fecha } from '../public/formato.js';
+import { bytes, relativo, fecha, esReciente } from '../public/formato.js';
 import { RAIZ } from '../src/config.js';
 
 const AHORA = new Date('2026-10-12T12:00:00Z');
@@ -32,6 +32,25 @@ test('relativo', () => {
 test('fecha', () => {
   assert.equal(fecha(null), '—');
   assert.match(fecha('2026-10-12T09:00:00Z'), /2026/);
+});
+
+test('esReciente: menos de 48 h desde la fecha', () => {
+  assert.equal(esReciente(null, AHORA), false);
+  assert.equal(esReciente('2026-10-12T11:00:00Z', AHORA), true);
+  assert.equal(esReciente('2026-10-10T12:00:01Z', AHORA), true);
+  assert.equal(esReciente('2026-10-10T12:00:00Z', AHORA), false);
+  assert.equal(esReciente('2026-10-01T00:00:00Z', AHORA), false);
+  assert.equal(esReciente('no es fecha', AHORA), false);
+});
+
+test('la tarjeta pinta la fecha del release y la insignia <48h, con estilo que respeta reduced-motion', async () => {
+  const js = await leer('app.js');
+  assert.match(js, /esReciente\(f\.release_fecha/);
+  assert.match(js, /'<48h'/);
+  const css = await leer('style.css');
+  assert.match(css, /\.insignia-nueva\s*\{/);
+  assert.match(css, /@keyframes brillo/);
+  assert.match(css, /prefers-reduced-motion:\s*reduce[\s\S]*\.insignia-nueva/);
 });
 
 test('la página lleva el nombre, el formulario de alta y carga el script como módulo', async () => {

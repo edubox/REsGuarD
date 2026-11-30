@@ -94,3 +94,31 @@ test('cargarConfig: valores por defecto y variables de entorno', () => {
   const c = cargarConfig({ RESGUARD_PUERTO: '4000', RESGUARD_DATOS: '/y' });
   assert.deepEqual(c, { puerto: 4000, datos: '/y' });
 });
+
+test('release_fecha: se guarda y una base antigua sin la columna la gana al abrirse', async () => {
+  const s = abrirStore(':memory:');
+  const f = nueva(s);
+  assert.equal(f.release_fecha, null);
+  s.actualizarFuente(f.id, { release_fecha: '2026-10-01T00:00:00Z' });
+  assert.equal(s.fuente(f.id).release_fecha, '2026-10-01T00:00:00Z');
+
+  const { default: Database } = await import('better-sqlite3');
+  const os = await import('node:os');
+  const fsp = await import('node:fs/promises');
+  const pathm = await import('node:path');
+  const dir = await fsp.mkdtemp(pathm.join(os.tmpdir(), 'resguard-store-'));
+  const ruta = pathm.join(dir, 'vieja.db');
+  const vieja = new Database(ruta);
+  vieja.exec(`CREATE TABLE fuentes(id INTEGER PRIMARY KEY AUTOINCREMENT, tipo TEXT NOT NULL, owner TEXT NOT NULL,
+    repo TEXT NOT NULL, frecuencia_horas INTEGER NOT NULL, dias_guardar INTEGER NOT NULL, release_tag TEXT, creada TEXT NOT NULL)`);
+  vieja.prepare("INSERT INTO fuentes(tipo, owner, repo, frecuencia_horas, dias_guardar, release_tag, creada) VALUES ('github','o','r',24,30,'v1','x')").run();
+  vieja.close();
+  const s2 = abrirStore(ruta);
+  s2.actualizarFuente(1, { release_fecha: '2026-10-02T00:00:00Z' });
+  assert.equal(s2.fuente(1).release_fecha, '2026-10-02T00:00:00Z');
+  assert.equal(s2.fuente(1).release_tag, 'v1');
+  s2.cerrar();
+  // Abrirla otra vez no debe intentar añadir la columna de nuevo.
+  abrirStore(ruta).cerrar();
+  await fsp.rm(dir, { recursive: true, force: true });
+});

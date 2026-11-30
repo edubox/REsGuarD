@@ -41,6 +41,7 @@ test('release nuevo: adjuntos y metadatos en el almacén', async () => {
   assert.equal(r.cambios, true);
   assert.equal(r.parche.release_id, '10');
   assert.equal(r.parche.release_tag, 'v1.0');
+  assert.equal(r.parche.release_fecha, '2026-10-01T00:00:00Z');
   assert.deepEqual((await fs.readdir(dirRelease(e))).sort(), ['app.zip', 'release.json', 'sumas.txt']);
   assert.equal(await fs.readFile(path.join(dirRelease(e), 'app.zip'), 'utf8'), 'ZIPZIP');
   const meta = JSON.parse(await fs.readFile(path.join(dirRelease(e), 'release.json'), 'utf8'));
@@ -56,6 +57,20 @@ test('mismo release: no se vuelve a descargar', async () => {
   const r = await copiarUna(e, M2);
   assert.equal(r.cambios, false);
   assert.equal('release_id' in r.parche, false);
+  assert.equal('release_fecha' in r.parche, false);
+  assert.equal(e.fetch.llamadas.filter((u) => u.includes('descargas.test')).length, antes);
+});
+
+test('mismo release guardado antes de existir release_fecha: se rellena la fecha sin descargar ni contar como cambio', async () => {
+  const adj = [['app.zip', 'ZIPZIP']];
+  const e = await escenario({ rutas: { [LATEST]: release(10, 'v1.0', adj), ...descargas(10, adj) } });
+  await copiarUna(e, M1);
+  e.fuente.release_fecha = null;
+  const antes = e.fetch.llamadas.filter((u) => u.includes('descargas.test')).length;
+  const r = await copiarUna(e, M2);
+  assert.equal(r.cambios, false);
+  assert.equal('release_id' in r.parche, false);
+  assert.equal(r.parche.release_fecha, '2026-10-01T00:00:00Z');
   assert.equal(e.fetch.llamadas.filter((u) => u.includes('descargas.test')).length, antes);
 });
 
