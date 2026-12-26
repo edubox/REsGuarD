@@ -442,10 +442,9 @@ test('los ficheros salen como están en el commit: sin CRLF, ident ni recodifica
 
 test('release.zip: si un fichero listado desaparece antes de empezar, 404 y no un zip incompleto', async (t) => {
   const m = await montar(t, {
-    envolver: (a) => ({ ...a, rutaRelease: async (f, n) => (n === 'b' ? null : a.rutaRelease(f, n)) }),
+    envolver: (a) => ({ ...a, ficherosRelease: async (f) => [...await a.ficherosRelease(f), { nombre: 'b', bytes: 1 }] }),
   });
   await m.poner('release/a', 'a');
-  await m.poner('release/b', 'b');
   const r = await m.pedir(`${m.api}/release.zip`);
   assert.equal(r.status, 404);
   assert.deepEqual(r.json, { error: 'Ese fichero ya no está guardado' });
@@ -460,4 +459,61 @@ test('crearServicio borra los restos de descargas', async (t) => {
   const { store } = await crearServicio({ config: { datos } });
   t.after(() => store.cerrar?.());
   assert.equal(existsSync(path.join(datos, 'descargas')), false);
+});
+
+test('release.zip: la carpeta se lista una sola vez', async (t) => {
+  const m = await montar(t);
+  for (const n of ['a', 'b', 'c']) await m.poner(`release/${n}`, n);
+  const espia = t.mock.method(fs, 'readdir');
+  const r = await m.pedir(`${m.api}/release.zip`);
+  assert.deepEqual(textos(r.cuerpo), { a: 'a', b: 'b', c: 'c' });
+  assert.equal(espia.mock.calls.filter((c) => c.arguments[0] === path.join(m.raiz, 'release')).length, 1);
+});
+
+test('release.zip: un nombre listado que ya es un enlace simbólico no se sigue', async (t) => {
+  const m = await montar(t, {
+    envolver: (a) => ({ ...a, ficherosRelease: async (f) => [...await a.ficherosRelease(f), { nombre: 'enlace', bytes: 2 }] }),
+  });
+  await m.poner('release/a', 'a');
+  await fs.writeFile(path.join(m.base, 'secreto'), 'no');
+  await fs.symlink(path.join(m.base, 'secreto'), path.join(m.raiz, 'release', 'enlace'));
+  assert.equal((await m.pedir(`${m.api}/release.zip`)).status, 404);
+});
+
+// Una descarga en pausa no debe dejar abierto un fichero del destino: impediría
+// a la copia renombrar la carpeta del release.
+for (const [que, ruta] of [
+  ['fichero del release', 'release/ficheros/grande'],
+  ['bundle', `instantaneas/${NUEVA}`],
+  ['release.zip', 'release.zip'],
+]) {
+  test(`cliente parado (${que}): se corta por inactividad y el fichero se cierra`, { skip: !existsSync('/proc/self/fd') }, async (t) => {
+    const m = await montar(t, { inactividad: 1000 });
+    await m.poner(que === 'bundle' ? `snapshots/${NUEVA}` : 'release/grande', Buffer.alloc(GRANDE));
+    const abiertos = () => readdirSync('/proc/self/fd').filter((fd) => {
+      try { return readlinkSync(`/proc/self/fd/${fd}`).startsWith(m.raiz); } catch { return false; }
+    }).length;
+    const { respuesta } = m.abrir(`${m.api}/${ruta}`);
+    const r = await respuesta;
+    assert.equal(r.statusCode, 200);
+    await hasta(() => abiertos() === 1, 'fichero abierto');
+    await hasta(() => abiertos() === 0, 'fichero cerrado sin que el cliente lea');
+    await assert.rejects(leerTodo(r), /aborted/);
+  });
+}
+
+test('crearServicio arranca aunque no pueda borrar los restos de descargas, y lo anota', async (t) => {
+  const base = await tmp();
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const datos = path.join(base, 'datos');
+  const rm = fs.rm;
+  const espia = t.mock.method(fs, 'rm', async (ruta, opciones) => {
+    if (ruta === path.join(datos, 'descargas')) throw Object.assign(new Error('EBUSY: ocupado'), { code: 'EBUSY' });
+    return rm(ruta, opciones);
+  });
+  const anotado = t.mock.method(console, 'error', () => {});
+  const { store } = await crearServicio({ config: { datos } });
+  espia.mock.restore();
+  t.after(() => store.cerrar?.());
+  assert.match(anotado.mock.calls[0].arguments[0], /descargas.*EBUSY/);
 });

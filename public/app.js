@@ -16,9 +16,11 @@ function nombreDe(f) {
 
 function tarjeta(f) {
   const trabajando = f.en_curso || f.en_cola;
-  const estado = f.activa ? f.estado : 'pausada';
+  // De SQLite llega como 0 o 1, y un 0 en una condición se pintaría tal cual.
+  const activa = Boolean(f.activa);
+  const estado = activa ? f.estado : 'pausada';
   const total = f.bytes_espejo + f.bytes_instantaneas + f.bytes_release;
-  const conProblema = f.activa && (f.estado === 'aviso' || f.estado === 'error');
+  const conProblema = activa && (f.estado === 'aviso' || f.estado === 'error');
   const enlace = enlaceRepo(f);
   const enlaces = enlacesDescarga(f.id);
   return h('article', { class: `tarjeta estado-${estado}${trabajando ? ' trabajando' : ''}` },
@@ -33,7 +35,7 @@ function tarjeta(f) {
     conProblema && f.detalle && h('p', { class: 'detalle', title: f.detalle }, f.detalle),
     h('dl', { class: 'datos' },
       dato('Última copia', relativo(f.ultima_ok), f.ultima_ok && fecha(f.ultima_ok)),
-      dato('Próxima', f.activa ? relativo(f.proxima_copia ?? new Date().toISOString()) : '—', `cada ${f.frecuencia_horas} h`),
+      dato('Próxima', activa ? relativo(f.proxima_copia ?? new Date().toISOString()) : '—', `cada ${f.frecuencia_horas} h`),
       dato('Espacio', bytes(total), `${bytes(f.bytes_instantaneas)} en instantáneas`),
       dato('Días disponibles', String(f.dias_disponibles), `${f.num_instantaneas} instantáneas · guarda ${f.dias_guardar} d`),
       dato('Último release', [

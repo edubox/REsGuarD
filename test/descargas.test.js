@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import fsBase, { existsSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import path from 'node:path';
 import { abrirStore } from '../src/store.js';
 import { crearAlmacen } from '../src/almacen.js';
@@ -166,11 +167,11 @@ test('un rango imposible da 416, no un error interno', async (t) => {
   assert.equal(r.headers.get('content-range'), 'bytes */17');
 });
 
-test('destino sin marca: 503 en las cuatro rutas', async (t) => {
+test('destino sin marca: 503 en las rutas de lectura', async (t) => {
   const m = await montar(t);
   await sembrar(m);
   await fs.rm(path.join(m.destino, '.resguard'));
-  for (const ruta of ['detalle', 'release/ficheros/app.apk', `instantaneas/${VIEJA}`, 'release/descargar']) {
+  for (const ruta of ['detalle', 'release/ficheros/app.apk', `instantaneas/${VIEJA}`]) {
     const r = await m.pedir(`${m.api}/${ruta}`);
     assert.equal(r.status, 503, ruta);
     assert.match(r.json.error, /^No se puede leer la carpeta de destino: .*marca/, ruta);
@@ -212,4 +213,61 @@ test('release/descargar: con un fichero va a él; con varios o ninguno, a la pá
   esDescarga(await m.pedir(await destino()), 'app+1.apk');
   await m.poner('release/otro', 'y');
   assert.equal(await destino(), pagina);
+});
+
+test('release/descargar sin poder leer el destino: a la página, que enseña el error', async (t) => {
+  const m = await montar(t);
+  await sembrar(m);
+  await fs.rm(path.join(m.destino, '.resguard'));
+  const r = await m.pedir(`${m.api}/release/descargar`);
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get('location'), `/repo.html?id=${m.fuente.id}#release`);
+});
+
+test('si falla al abrir después del stat, el error no lleva cabeceras de descarga', async (t) => {
+  const m = await montar(t);
+  await sembrar(m);
+  const abrir = fsBase.createReadStream;
+  t.mock.method(fsBase, 'createReadStream', (ruta, opciones) => {
+    if (!String(ruta).startsWith(m.raiz)) return abrir(ruta, opciones);
+    return new Readable({ read() { this.destroy(Object.assign(new Error('EIO'), { code: 'EIO' })); } });
+  });
+  const r = await m.pedir(`${m.api}/release/ficheros/app.apk`);
+  assert.equal(r.status, 503);
+  assert.match(r.headers.get('content-type'), /^application\/json/);
+  for (const c of ['content-disposition', 'last-modified', 'cache-control', 'accept-ranges']) {
+    assert.equal(r.headers.get(c), null, c);
+  }
+  // Express pone su propio ETag al JSON; el del fichero era de la forma «tamaño-fecha».
+  assert.doesNotMatch(r.headers.get('etag') ?? '', /^W\/"[0-9a-f]+-[0-9a-f]{11}"$/);
+  assert.match(r.json.error, /^No se puede leer la carpeta de destino/);
+});
+
+test('detalle: si el destino se desmonta mientras se lista, 503 y no listas vacías', async (t) => {
+  const m = await montar(t, {
+    envolver: (a) => ({
+      ...a,
+      instantaneas: async () => { await fs.rm(path.join(a.raiz(), '.resguard')); return []; },
+    }),
+  });
+  await sembrar(m);
+  const r = await m.pedir(`${m.api}/detalle`);
+  assert.equal(r.status, 503);
+  assert.match(r.json.error, /^No se puede leer la carpeta de destino/);
+});
+
+test('un «no está» con el destino ya desmontado es un 503, no un 404', async (t) => {
+  const quitar = (a) => fs.rm(path.join(a.raiz(), '.resguard'), { force: true });
+  const m = await montar(t, {
+    envolver: (a) => ({
+      ...a,
+      rutaRelease: async () => { await quitar(a); return null; },
+      rutaInstantanea: async () => { await quitar(a); return null; },
+      ficherosRelease: async () => { await quitar(a); return []; },
+    }),
+  });
+  for (const ruta of ['release/ficheros/app.apk', `instantaneas/${VIEJA}`, `instantaneas/${VIEJA}/zip`, 'release.zip']) {
+    await m.almacen.preparar(m.destino);
+    assert.equal((await m.pedir(`${m.api}/${ruta}`)).status, 503, ruta);
+  }
 });

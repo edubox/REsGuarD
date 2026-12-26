@@ -8,6 +8,7 @@ import { git } from './git.js';
 import { describirMotivo } from './motivos.js';
 
 const NO_ESTA = 'Ese fichero ya no está guardado';
+const SIN_DESTINO = 'No se puede leer la carpeta de destino';
 
 // Cualquier fallo al leer el destino (sin marca, unidad caída a medias) es un 503.
 async function delDestino(promesa) {
@@ -15,23 +16,31 @@ async function delDestino(promesa) {
     return await promesa;
   } catch (e) {
     if (e.motivo !== 'almacen' && !e.syscall) throw e;
-    throw new ErrorHttp(503, `No se puede leer la carpeta de destino: ${e.detalle ?? e.message}`);
+    throw new ErrorHttp(503, `${SIN_DESTINO}: ${e.detalle ?? e.message}`);
   }
 }
 
+// Lo que send pone antes de abrir el fichero y no debe acompañar a un error.
+const DE_DESCARGA = ['Content-Disposition', 'Content-Type', 'ETag', 'Last-Modified', 'Cache-Control', 'Accept-Ranges'];
+
+// Un cliente en pausa dejaría abierto para siempre un fichero del destino (o el
+// turno del zip): pasado el plazo sin actividad se corta.
+const cortarSiSePara = (res, inactividad) => res.setTimeout(inactividad, () => res.destroy());
+
 // Siempre como descarga: un adjunto HTML no debe abrirse en el origen de la web.
 // Las cabeceras van en las opciones para que solo se pongan si el fichero se envía.
-function enviar(res, next, ruta, nombre) {
+function enviar(res, next, ruta, nombre, inactividad) {
+  cortarSiSePara(res, inactividad);
   const headers = { 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' };
   res.download(ruta, nombre, { dotfiles: 'allow', headers }, (e) => {
     if (!e) return;
     // Con la respuesta ya empezada o el navegador ido no queda nada que contestar.
     if (res.headersSent) return res.destroy();
     if (e.code === 'ECONNABORTED') return;
-    // Borrado entre que se listó y se abrió.
-    if (e.status === 404) return next(new ErrorHttp(404, NO_ESTA));
-    if (e.status < 500) return res.status(e.status).set(e.headers ?? {}).end();
-    next(new ErrorHttp(503, `No se puede leer la carpeta de destino: ${e.message}`));
+    if (e.status < 500 && e.status !== 404) return res.status(e.status).set(e.headers ?? {}).end();
+    for (const cabecera of DE_DESCARGA) res.removeHeader(cabecera);
+    // 404: borrado entre que se listó y se abrió.
+    next(e.status === 404 ? new ErrorHttp(404, NO_ESTA) : new ErrorHttp(503, `${SIN_DESTINO}: ${e.message}`));
   });
 }
 
@@ -51,7 +60,8 @@ const igual = (a, b) => a.size === b.size && a.mtimeMs === b.mtimeMs && a.ino ==
 // Sin recomprimir y según sale. Cada fichero se abre cuando le toca y debe seguir
 // siendo el que había al empezar: una copia nueva del release a media descarga
 // mezclaría dos versiones. Ante cualquier fallo se corta la conexión.
-function enviarZip(res, ficheros) {
+function enviarZip(res, ficheros, inactividad) {
+  cortarSiSePara(res, inactividad);
   const zip = new yazl.ZipFile();
   let actual;
   const fallar = (e) => {
@@ -149,9 +159,8 @@ async function archivar({ bundle, repo, raiz, nombre, res, senal, inactividad })
   await lanzarGit([`--git-dir=${repo}`, 'archive', '--format=zip', `--prefix=${raiz}/`, ref], senal, (salida) => {
     salida.once('data', (primero) => {
       cabecerasZip(res, nombre);
-      // Un cliente parado retendría el turno para siempre. Desde el primer byte:
-      // mientras se clona no hay actividad y no es culpa suya.
-      res.setTimeout(inactividad, () => res.destroy());
+      // Desde el primer byte: mientras se clona no hay actividad y no es culpa del cliente.
+      cortarSiSePara(res, inactividad);
       res.write(primero);
       salida.pipe(res, { end: false });
     });
@@ -173,6 +182,17 @@ export function montarDescargas(app, { store, almacen, datos, vista, fuenteDe, i
   const enTurno = crearCola();
   const ruta = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
+  // Con la unidad desmontada a medias, lo que se lee es el disco de debajo: un
+  // «no hay nada» no vale y es un 503.
+  async function exigirDestino() {
+    if (!(await almacen.hayMarca())) throw new ErrorHttp(503, `${SIN_DESTINO}: la unidad ha dejado de estar disponible`);
+  }
+
+  async function noEsta() {
+    await exigirDestino();
+    return new ErrorHttp(404, NO_ESTA);
+  }
+
   async function release(f) {
     const ficheros = await almacen.ficherosRelease(f);
     const meta = await almacen.metaRelease(f);
@@ -193,6 +213,7 @@ export function montarDescargas(app, { store, almacen, datos, vista, fuenteDe, i
     const instantaneas = (await delDestino(almacen.instantaneas(f)))
       .map(({ nombre, tipo, fecha, bytes }) => ({ nombre, tipo, fecha, bytes }))
       .reverse();
+    await exigirDestino();
     const ejecuciones = store.ejecuciones(f.id).map((e) => ({ ...e, motivo_texto: describirMotivo(e.motivo, f.tipo) }));
     res.json({ fuente: vista(f), release: guardado, instantaneas, ejecuciones });
   }));
@@ -200,34 +221,40 @@ export function montarDescargas(app, { store, almacen, datos, vista, fuenteDe, i
   app.get('/api/fuentes/:id/release/ficheros/:nombre', ruta(async (req, res, next) => {
     const f = fuenteDe(req);
     const fichero = await delDestino(almacen.rutaRelease(f, req.params.nombre));
-    if (!fichero) throw new ErrorHttp(404, NO_ESTA);
-    enviar(res, next, fichero, req.params.nombre);
+    if (!fichero) throw await noEsta();
+    enviar(res, next, fichero, req.params.nombre, inactividad);
   }));
 
   app.get('/api/fuentes/:id/instantaneas/:nombre', ruta(async (req, res, next) => {
     const f = fuenteDe(req);
     const fichero = await delDestino(almacen.rutaInstantanea(f, req.params.nombre));
-    if (!fichero) throw new ErrorHttp(404, NO_ESTA);
-    enviar(res, next, fichero, `${baseDe(f)}-${req.params.nombre}`);
+    if (!fichero) throw await noEsta();
+    enviar(res, next, fichero, `${baseDe(f)}-${req.params.nombre}`, inactividad);
   }));
 
   app.get('/api/fuentes/:id/release.zip', ruta(async (req, res) => {
     const f = fuenteDe(req);
     const [ficheros, meta] = await delDestino((async () => {
+      // Un solo listado: volver a listar por cada fichero sería cuadrático en la unidad de red.
       const lista = await almacen.ficherosRelease(f);
+      const dir = path.join(almacen.rutaFuente(f), 'release');
       const conDatos = await Promise.all(lista.map(async ({ nombre }) => {
-        const fichero = await almacen.rutaRelease(f, nombre);
-        // Borrado desde que se listó: mejor fallar que dar un zip al que le falta.
-        if (!fichero) throw new ErrorHttp(404, NO_ESTA);
-        return { nombre, ruta: fichero, antes: await fs.stat(fichero) };
+        const fichero = path.join(dir, nombre);
+        const antes = await fs.lstat(fichero).catch((e) => {
+          if (e.code === 'ENOENT') return null;
+          throw e;
+        });
+        // Borrado (o cambiado por un enlace) desde que se listó: mejor fallar que dar un zip al que le falta.
+        if (!antes?.isFile()) throw await noEsta();
+        return { nombre, ruta: fichero, antes };
       }));
       return [conDatos, await almacen.metaRelease(f)];
     })());
-    if (!ficheros.length) throw new ErrorHttp(404, NO_ESTA);
+    if (!ficheros.length) throw await noEsta();
     const tag = String(meta?.tag ?? '').replace(/[^\p{L}\p{N}._+-]+/gu, '-').replace(/^-+|-+$/g, '');
     cabecerasZip(res, `${baseDe(f)}-${tag || 'release'}.zip`);
     if (req.method === 'HEAD') return res.end();
-    enviarZip(res, ficheros);
+    enviarZip(res, ficheros, inactividad);
   }));
 
   app.get('/api/fuentes/:id/instantaneas/:nombre/zip', ruta(async (req, res) => {
@@ -235,7 +262,7 @@ export function montarDescargas(app, { store, almacen, datos, vista, fuenteDe, i
     const corte = new AbortController();
     res.once('close', () => corte.abort());
     const bundle = await delDestino(almacen.rutaInstantanea(f, req.params.nombre));
-    if (!bundle) throw new ErrorHttp(404, NO_ESTA);
+    if (!bundle) throw await noEsta();
     const [marca, tipo] = req.params.nombre.split('.');
     const raiz = `${baseDe(f)}-${marca}${tipo === 'wiki' ? '-wiki' : ''}`;
     if (req.method === 'HEAD') {
@@ -267,7 +294,11 @@ export function montarDescargas(app, { store, almacen, datos, vista, fuenteDe, i
 
   app.get('/api/fuentes/:id/release/descargar', ruta(async (req, res) => {
     const f = fuenteDe(req);
-    const ficheros = await delDestino(almacen.ficherosRelease(f));
+    // Se llega navegando desde la lista: si el destino falla, la página enseña el error.
+    const ficheros = await delDestino(almacen.ficherosRelease(f)).catch((e) => {
+      if (!(e instanceof ErrorHttp)) throw e;
+      return [];
+    });
     res.redirect(302, ficheros.length === 1
       ? `/api/fuentes/${f.id}/release/ficheros/${encodeURIComponent(ficheros[0].nombre)}`
       : `/repo.html?id=${f.id}#release`);

@@ -9,9 +9,11 @@ const mayuscula = (texto) => `${texto.charAt(0).toUpperCase()}${texto.slice(1)}`
 const bloque = (atributos, titulo, ...hijos) => h('section', { class: 'tarjeta', ...atributos }, h('h2', {}, titulo), ...hijos);
 
 function cabecera(f) {
-  const estado = f.activa ? f.estado : 'pausada';
+  // De SQLite llega como 0 o 1, y un 0 en una condición se pintaría tal cual.
+  const activa = Boolean(f.activa);
+  const estado = activa ? f.estado : 'pausada';
   const enlace = enlaceRepo(f);
-  const conProblema = f.activa && (f.estado === 'aviso' || f.estado === 'error');
+  const conProblema = activa && (f.estado === 'aviso' || f.estado === 'error');
   document.title = `${enlace.prefijo}${enlace.nombre} · REsGuarD`;
   return h('article', { class: `tarjeta estado-${estado}${f.en_curso || f.en_cola ? ' trabajando' : ''}` },
     h('header', {},
@@ -24,7 +26,7 @@ function cabecera(f) {
     conProblema && f.detalle && h('p', { class: 'detalle', title: f.detalle }, f.detalle),
     h('dl', { class: 'datos' },
       dato('Última copia', relativo(f.ultima_ok), f.ultima_ok && fecha(f.ultima_ok)),
-      dato('Próxima', f.activa ? relativo(f.proxima_copia ?? new Date().toISOString()) : '—', f.activa && f.proxima_copia && fecha(f.proxima_copia)),
+      dato('Próxima', activa ? relativo(f.proxima_copia ?? new Date().toISOString()) : '—', activa && f.proxima_copia && fecha(f.proxima_copia)),
       dato('Frecuencia', `cada ${f.frecuencia_horas} h`),
       dato('Días disponibles', String(f.dias_disponibles), `guarda ${f.dias_guardar} d`),
       dato('Espacio', bytes(f.bytes_espejo + f.bytes_instantaneas + f.bytes_release),

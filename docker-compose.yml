@@ -8,6 +8,8 @@ services:
     image: resguard:local
     container_name: resguard
     restart: unless-stopped
+    # Recoge los procesos hijos de git que queden al cortar una descarga.
+    init: true
     ports:
       - "${RESGUARD_PUERTO:-3200}:3200"
     volumes:

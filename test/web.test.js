@@ -188,3 +188,12 @@ test('las descargas de la página llevan «download»: un error no deja al usuar
   assert.match(js, /ficheros\.length >= 2/);
   assert.match(js, /scrollIntoView/);
 });
+
+test('el aviso de que el zip se prepara queda fijo al pie de la ventana', async () => {
+  assert.match(await leer('style.css'), /#preparando \{[^}]*position: fixed;[^}]*bottom: /);
+});
+
+// En el contenedor, git deja procesos hijos al cortarlo: hace falta un init que los recoja.
+test('el contenedor arranca con un init', async () => {
+  assert.match(await fs.readFile(path.join(RAIZ, 'docker-compose.yml'), 'utf8'), /^ {4}init: true$/m);
+});

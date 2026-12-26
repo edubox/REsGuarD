@@ -16,7 +16,9 @@ export async function crearServicio({ config, tipos = { github: crearGithub(), r
   await fs.mkdir(config.datos, { recursive: true });
   // Restos de una copia que no terminó (reinicio, OOM): no sirven y ocupan disco local.
   await fs.rm(path.join(config.datos, 'work'), { recursive: true, force: true });
-  await fs.rm(path.join(config.datos, 'descargas'), { recursive: true, force: true });
+  // Estos no estorban a ninguna copia: si no se pueden borrar, se anota y se arranca.
+  await fs.rm(path.join(config.datos, 'descargas'), { recursive: true, force: true })
+    .catch((e) => console.error(`No se pudieron borrar los restos de descargas: ${e.message}`));
 
   const store = abrirStore(path.join(config.datos, 'resguard.db'));
   const interrumpidas = store.interrumpirEjecuciones(ahora());
