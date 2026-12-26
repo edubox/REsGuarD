@@ -208,10 +208,80 @@ export function crearAlmacen({ raiz }) {
       if (!m) continue;
       const fecha = fechaDeMarca(m[1]);
       if (!fecha) continue;
-      const { size } = await fs.stat(path.join(dir, nombre));
+      let size;
+      try {
+        ({ size } = await fs.stat(path.join(dir, nombre)));
+      } catch (e) {
+        if (e.code === 'ENOENT') continue; // la retención la ha borrado mientras se listaba
+        throw e;
+      }
       lista.push({ nombre, tipo: m[2], marca: m[1], fecha, bytes: size });
     }
     return lista.sort((a, b) => a.fecha - b.fecha || a.nombre.localeCompare(b.nombre));
+  }
+
+  // Las lecturas para la web van aparte de existe/leer: no llaman a restaurar, que
+  // renombra y, con una copia en curso, rompería la sustitución de la carpeta. Solo
+  // valen ficheros normales: un enlace simbólico podría sacar algo de fuera.
+  async function ficheroNormal(ruta) {
+    try {
+      const s = await fs.lstat(ruta);
+      return s.isFile() ? s : null;
+    } catch (e) {
+      if (e.code === 'ENOENT') return null;
+      throw e;
+    }
+  }
+
+  async function ficherosRelease(f) {
+    await exigirMarca();
+    const dir = path.join(rutaFuente(f), 'release');
+    let nombres;
+    try {
+      nombres = await fs.readdir(dir);
+    } catch (e) {
+      if (e.code === 'ENOENT') return [];
+      throw e;
+    }
+    const lista = [];
+    for (const nombre of nombres.sort((a, b) => a.localeCompare(b))) {
+      if (nombre === 'release.json') continue;
+      const s = await ficheroNormal(path.join(dir, nombre));
+      if (s) lista.push({ nombre, bytes: s.size });
+    }
+    return lista;
+  }
+
+  async function metaRelease(f) {
+    await exigirMarca();
+    const ruta = path.join(rutaFuente(f), 'release', 'release.json');
+    if (!(await ficheroNormal(ruta))) return null;
+    let texto;
+    try {
+      texto = await fs.readFile(ruta, 'utf8');
+    } catch (e) {
+      if (e.code === 'ENOENT') return null;
+      throw e;
+    }
+    try {
+      const meta = JSON.parse(texto);
+      return meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // La ruta solo sale de un nombre que el propio almacén lista.
+  async function rutaRelease(f, nombre) {
+    if (!(await ficherosRelease(f)).some((x) => x.nombre === nombre)) return null;
+    return path.join(rutaFuente(f), 'release', nombre);
+  }
+
+  async function rutaInstantanea(f, nombre) {
+    await exigirMarca();
+    if (!(await instantaneas(f)).some((i) => i.nombre === nombre)) return null;
+    const ruta = path.join(rutaFuente(f), 'snapshots', nombre);
+    return (await ficheroNormal(ruta)) ? ruta : null;
   }
 
   async function borrarInstantanea(f, nombre) {
@@ -248,5 +318,6 @@ export function crearAlmacen({ raiz }) {
   return {
     raiz: raizActual, preparar, disponible, hayMarca, rutaFuente, existe, leer, traerDir, llevarDir, reemplazarDir, publicarInstantanea,
     instantaneas, borrarInstantanea, medir, libre, borrarFuente,
+    ficherosRelease, metaRelease, rutaRelease, rutaInstantanea,
   };
 }

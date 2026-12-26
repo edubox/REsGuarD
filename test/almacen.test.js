@@ -432,3 +432,86 @@ test('sin la marca no se restaura release.viejo', async () => {
   assert.equal(existsSync(final), false);
   assert.equal(existsSync(`${final}.viejo`), true);
 });
+
+async function conRelease() {
+  const { base, almacen } = await nuevo();
+  const dir = path.join(almacen.rutaFuente(F), 'release');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'release.json'), '{"tag":"v1"}');
+  await fs.writeFile(path.join(dir, 'b.bin'), 'bbb');
+  await fs.writeFile(path.join(dir, 'a.bin'), 'a');
+  return { base, almacen, dir };
+}
+
+test('ficherosRelease y metaRelease: ficheros por nombre sin release.json, y su contenido interpretado', async () => {
+  const { almacen, dir } = await conRelease();
+  await fs.mkdir(path.join(dir, 'subcarpeta'));
+  assert.deepEqual(await almacen.ficherosRelease(F), [{ nombre: 'a.bin', bytes: 1 }, { nombre: 'b.bin', bytes: 3 }]);
+  assert.deepEqual(await almacen.metaRelease(F), { tag: 'v1' });
+  for (const roto of ['{', '"texto"', 'null', '[1]']) {
+    await fs.writeFile(path.join(dir, 'release.json'), roto);
+    assert.equal(await almacen.metaRelease(F), null, roto);
+  }
+  await fs.rm(dir, { recursive: true });
+  assert.deepEqual(await almacen.ficherosRelease(F), []);
+  assert.equal(await almacen.metaRelease(F), null);
+});
+
+test('rutaRelease y rutaInstantanea: solo lo que está en la lista', async () => {
+  const { base, almacen, dir } = await conRelease();
+  await almacen.publicarInstantanea(F, await bundleFalso(base, '2026-10-12T090000Z.code.bundle'));
+  assert.equal(await almacen.rutaRelease(F, 'a.bin'), path.join(dir, 'a.bin'));
+  for (const mal of ['release.json', 'no', '..', '../release/a.bin', '', undefined]) {
+    assert.equal(await almacen.rutaRelease(F, mal), null, String(mal));
+  }
+  const snaps = path.join(almacen.rutaFuente(F), 'snapshots');
+  assert.equal(await almacen.rutaInstantanea(F, '2026-10-12T090000Z.code.bundle'), path.join(snaps, '2026-10-12T090000Z.code.bundle'));
+  for (const mal of ['2026-10-13T090000Z.code.bundle', '../release/a.bin', '', undefined]) {
+    assert.equal(await almacen.rutaInstantanea(F, mal), null, String(mal));
+  }
+});
+
+test('un enlace simbólico no se lista como fichero del release ni se da su ruta', async () => {
+  const { base, almacen, dir } = await conRelease();
+  const secreto = await bundleFalso(base, 'secreto', '{"tag":"de fuera"}');
+  await fs.symlink(secreto, path.join(dir, 'enlace'));
+  assert.deepEqual((await almacen.ficherosRelease(F)).map((f) => f.nombre), ['a.bin', 'b.bin']);
+  assert.equal(await almacen.rutaRelease(F, 'enlace'), null);
+  await fs.rm(path.join(dir, 'release.json'));
+  await fs.symlink(secreto, path.join(dir, 'release.json'));
+  assert.equal(await almacen.metaRelease(F), null);
+  const snaps = path.join(almacen.rutaFuente(F), 'snapshots');
+  await fs.mkdir(snaps);
+  await fs.symlink(secreto, path.join(snaps, '2026-10-12T090000Z.code.bundle'));
+  assert.equal(await almacen.rutaInstantanea(F, '2026-10-12T090000Z.code.bundle'), null);
+});
+
+test('las lecturas para la web no recuperan release.viejo: no renombran nada', async () => {
+  const { almacen, dir } = await conRelease();
+  await fs.rename(dir, `${dir}.viejo`);
+  assert.deepEqual(await almacen.ficherosRelease(F), []);
+  assert.equal(await almacen.metaRelease(F), null);
+  assert.equal(await almacen.rutaRelease(F, 'a.bin'), null);
+  assert.equal(await almacen.rutaInstantanea(F, 'a.bin'), null);
+  assert.equal(existsSync(`${dir}.viejo`), true);
+  assert.equal(existsSync(dir), false);
+});
+
+test('las lecturas para la web exigen la marca', async () => {
+  const { base, almacen } = await conRelease();
+  await fs.rm(path.join(base, 'nas', '.resguard'));
+  for (const fn of [
+    () => almacen.ficherosRelease(F),
+    () => almacen.metaRelease(F),
+    () => almacen.rutaRelease(F, 'a.bin'),
+    () => almacen.rutaInstantanea(F, '2026-10-12T090000Z.code.bundle'),
+  ]) await assert.rejects(fn(), (e) => e instanceof FalloCopia && e.motivo === 'almacen' && /marca/.test(e.detalle), String(fn));
+});
+
+test('instantaneas salta la que desaparece mientras se lista', async () => {
+  const { base, almacen } = await nuevo();
+  await almacen.publicarInstantanea(F, await bundleFalso(base, '2026-10-12T090000Z.code.bundle'));
+  // Un enlace roto da el mismo ENOENT que un bundle borrado entre el listado y el stat.
+  await fs.symlink(path.join(base, 'no-existe'), path.join(almacen.rutaFuente(F), 'snapshots', '2026-10-13T090000Z.code.bundle'));
+  assert.deepEqual((await almacen.instantaneas(F)).map((i) => i.marca), ['2026-10-12T090000Z']);
+});

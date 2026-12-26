@@ -48,7 +48,7 @@ export async function crearServicio({ config, tipos = { github: crearGithub(), r
 
   const runner = crearRunner({ store, almacen, tipos, notificador, datos: config.datos, ahora });
   const planificador = crearPlanificador({ store, runner, ahora });
-  const app = crearApp({ store, almacen, planificador, notificador, tipos, publico: path.join(RAIZ, 'public'), ahora });
+  const app = crearApp({ store, almacen, planificador, notificador, tipos, publico: path.join(RAIZ, 'public'), datos: config.datos, ahora });
 
   return { app, store, almacen, planificador, runner, avisosDeArranque: Promise.all(avisos) };
 }
