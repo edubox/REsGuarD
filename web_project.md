@@ -1,6 +1,6 @@
 # REsGuarD
 
-Copias de seguridad periódicas de repositorios públicos de GitHub (código, wiki y último release) con instantáneas fechadas en el NAS, salvaguarda ante repos borrados o vaciados y avisos por Telegram.
+Copias de seguridad periódicas de repositorios públicos de GitHub y de Radicle (código, wiki en GitHub y último release) con instantáneas fechadas en el NAS, salvaguarda ante repos borrados o vaciados y avisos por Telegram.
 
 ## Tareas Completadas
 
@@ -24,12 +24,13 @@ Copias de seguridad periódicas de repositorios públicos de GitHub (código, wi
 - [x] Publicado en GitHub
 - [x] Despliegue con Docker (Dockerfile, compose y comprobación automática en GitHub)
 - [x] Fecha de publicación del último release en la tarjeta, con insignia «<48h» si es reciente
+- [x] Copias de repositorios de Radicle (código y último release), probadas contra un seed real
 
 ## Tareas Pendientes
 
 - [ ] Configurar token e ID de conversación de Telegram en Ajustes
 - [ ] Revisar la web en el navegador (claro, oscuro y móvil)
-- [ ] Copias de repositorios de Radicle (código y último build): diseño aprobado y plan escrito
+- [ ] Desplegar y publicar el soporte de Radicle
 
 ## Notas
 

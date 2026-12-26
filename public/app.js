@@ -1,4 +1,4 @@
-import { bytes, relativo, fecha, esReciente } from './formato.js';
+import { bytes, relativo, fecha, esReciente, enlaceRepo } from './formato.js';
 import { claveDePintado, haCambiado, textoDeBanda, avisoDeEstado, CADUCIDAD_AVISO } from './estado.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -38,6 +38,11 @@ function decir(el, texto, bien = false) {
   el.classList.toggle('bien', bien);
 }
 
+function nombreDe(f) {
+  const { prefijo, nombre } = enlaceRepo(f);
+  return `${prefijo}${nombre}`;
+}
+
 const dato = (etiqueta, valor, nota) => h('div', {}, h('dt', {}, etiqueta), h('dd', {}, valor, nota && h('small', {}, nota)));
 
 function tarjeta(f) {
@@ -45,10 +50,11 @@ function tarjeta(f) {
   const estado = f.activa ? f.estado : 'pausada';
   const total = f.bytes_espejo + f.bytes_instantaneas + f.bytes_release;
   const conProblema = f.activa && (f.estado === 'aviso' || f.estado === 'error');
+  const enlace = enlaceRepo(f);
   return h('article', { class: `tarjeta estado-${estado}${trabajando ? ' trabajando' : ''}` },
     h('header', {},
-      h('a', { class: 'nombre', href: `https://github.com/${f.owner}/${f.repo}`, target: '_blank', rel: 'noreferrer' },
-        h('span', { class: 'owner' }, `${f.owner}/`), f.repo),
+      h('a', { class: 'nombre', href: enlace.href, target: '_blank', rel: 'noreferrer' },
+        h('span', { class: 'owner' }, enlace.prefijo), enlace.nombre),
       h('span', { class: 'estado' }, f.en_curso ? 'Copiando…' : f.en_cola ? 'En cola' : ESTADOS[estado] ?? estado)),
     conProblema && h('p', { class: 'motivo' },
       `${f.motivo_texto.charAt(0).toUpperCase()}${f.motivo_texto.slice(1)}`,
@@ -245,7 +251,7 @@ function abrirEditar(f) {
   enEdicion = f;
   accionAbierta = 'editar';
   const form = $('#form-editar');
-  $('#editar-titulo').textContent = `${f.owner}/${f.repo}`;
+  $('#editar-titulo').textContent = nombreDe(f);
   form.frecuencia.value = f.frecuencia_horas;
   form.dias.value = f.dias_guardar;
   form.activa.checked = Boolean(f.activa);
@@ -263,7 +269,7 @@ alEnviar('#form-editar', '#editar-mensaje', (form) =>
 function abrirQuitar(f) {
   enEdicion = f;
   accionAbierta = 'quitar';
-  $('#quitar-titulo').textContent = `Quitar ${f.owner}/${f.repo}`;
+  $('#quitar-titulo').textContent = `Quitar ${nombreDe(f)}`;
   $('#form-quitar').borrar.checked = false;
   decir($('#quitar-mensaje'), '');
   $('#quitar').showModal();

@@ -1,9 +1,9 @@
 # REsGuarD
 
-Copias periódicas de repositorios públicos de GitHub, por si un día
-desaparecen: código, wiki y último release. Guarda instantáneas fechadas en la
-carpeta que elijas, no borra nada si el origen desaparece o se vacía, y avisa
-por Telegram.
+Copias periódicas de repositorios públicos de GitHub y de Radicle, por si un
+día desaparecen: código, wiki (GitHub) y último release. Guarda instantáneas
+fechadas en la carpeta que elijas, no borra nada si el origen desaparece o se
+vacía, y avisa por Telegram.
 
 Es un servicio pequeño para alojar en tu propia máquina: un proceso Node con
 una web para gestionarlo, sin cuentas ni servicios externos.
@@ -11,15 +11,15 @@ una web para gestionarlo, sin cuentas ni servicios externos.
 ## Qué hace
 
 - **Copia cada repositorio con la frecuencia que elijas** (en horas): un espejo
-  git con todas las ramas y etiquetas, la wiki si tiene, y los adjuntos del
-  último release.
+  git con las ramas y etiquetas, la wiki si tiene (solo GitHub), y los ficheros
+  del último release.
 - **Instantáneas fechadas**: cada vez que el repositorio cambia se guarda un
   fichero `.bundle` con el repo entero tal como estaba. Eliges cuántos días
   conservar, y cualquier día dentro de ese plazo se puede restaurar con un
   `git clone`.
 - **No destruye lo guardado**: antes de copiar comprueba el origen. Si el
   repositorio ha desaparecido (404), está vacío o no hay conexión, no toca nada
-  de lo que ya tiene. Las ramas borradas en GitHub se conservan en el espejo.
+  de lo que ya tiene. Las ramas borradas en el origen se conservan en el espejo.
 - **Avisa por Telegram** cuando un repositorio desaparece, se vacía o falla la
   copia, y otra vez cuando se recupera. Un aviso por cambio de estado, no uno
   por intento.
@@ -30,7 +30,7 @@ una web para gestionarlo, sin cuentas ni servicios externos.
 
 ## Requisitos
 
-Linux, Node 20 o superior, `git` y `rsync`.
+Linux, Node 20.19 o superior, `git` y `rsync`.
 
 `npm install` descarga un binario ya compilado de `better-sqlite3`. Si no hay
 uno para tu sistema lo compila en el momento, y entonces hacen falta las
@@ -129,20 +129,72 @@ git pull && npm install && pm2 restart resguard
 
 La web no tiene autenticación: no la expongas a Internet; úsala en una red de confianza o detrás de un proxy con acceso restringido.
 
+## Repositorios de Radicle
+
+Se copian desde un *seed* (un servidor de Radicle) por HTTPS: git para el código
+y la API del seed para los releases. No hace falta instalar Radicle.
+
+### Direcciones admitidas
+
+- La de la web: `https://radicle.network/nodes/<seed>/rad:<id>` (vale cualquier
+  instalación de la web, como `app.radicle.xyz`; puede llevar detrás la ruta o
+  los parámetros de la página).
+- La de git del seed: `https://<seed>/<id>.git`.
+
+Un `rad:<id>` suelto no se admite: no dice en qué seed buscar. El mismo
+repositorio no se puede añadir dos veces, ni con otro seed.
+
+### Qué se copia
+
+- **Código**: solo las ramas y etiquetas oficiales del repositorio. Las de cada
+  colaborador (`refs/namespaces/*`) no se copian. Instantáneas, retención,
+  salvaguardas y avisos funcionan igual que con GitHub.
+- **Último release**, si el repositorio publica releases:
+  - Solo cuentan los releases y ficheros publicados por los responsables del
+    repositorio (*delegates*).
+  - Solo se descarga por `https` (también tras las redirecciones).
+  - Cada fichero se comprueba con su huella (CID con BLAKE3). Si no coincide, no
+    se guarda.
+  - Si algún fichero no se puede guardar, se guardan los demás y queda un aviso.
+    Si no se puede guardar ninguno, se conserva el release anterior. Los fallos
+    de descarga se reintentan en la copia siguiente.
+  - Los ficheros ya guardados de un release se conservan aunque el seed deje de
+    ofrecerlos, salvo los retirados (*redacted*) por su autor o por un
+    responsable.
+  - Un release nuevo sustituye al anterior, aunque del nuevo solo se haya podido
+    guardar una parte.
+
+Los ficheros de un release vienen de terceros: la huella garantiza que son los
+publicados, no que sean seguros.
+
+### Limitaciones
+
+- No hay wiki.
+- No se copian issues ni parches.
+- Solo repositorios públicos que el seed elegido ofrezca; lo que esté solo en la
+  red p2p no se alcanza.
+
+### Cambiar de seed
+
+No se puede cambiar en un repositorio ya añadido. Quítalo **sin marcar** «Borrar
+también las copias guardadas» y vuelve a añadirlo con la dirección del otro
+seed. Usa la misma carpeta si el nombre del proyecto no ha cambiado.
+
 ## Qué guarda de cada repositorio
 
-En `<carpeta de destino>/github/<owner>/<repo>/`:
+En `<carpeta de destino>/github/<owner>/<repo>/`, o en
+`<carpeta de destino>/radicle/<nombre>/<id>/` (sin `wiki.git/`):
 
 | Carpeta | Contenido |
 |---|---|
-| `mirror.git/` | Espejo con todas las ramas y etiquetas. Lo que se borra en GitHub aquí se conserva (ver «Ramas y etiquetas borradas»). |
+| `mirror.git/` | Espejo con las ramas y etiquetas. Lo que se borra en el origen aquí se conserva (ver «Ramas y etiquetas borradas»). |
 | `wiki.git/` | Espejo de la wiki, si tiene. |
 | `snapshots/` | Un `.code.bundle` (y un `.wiki.bundle` si la wiki cambió) por cada vez que hubo cambios: el repo entero tal como estaba ese día. |
 | `release/` | Adjuntos del último release y `release.json`. |
 
 ### Ramas y etiquetas borradas
 
-Una rama o etiqueta borrada en GitHub sigue en el espejo, en su sitio
+Una rama o etiqueta borrada en el origen sigue en el espejo, en su sitio
 (`refs/heads/<nombre>`, `refs/tags/<nombre>`), y en las instantáneas nuevas.
 La excepción es cuando choca con una nueva: git no puede tener a la vez `a` y
 `a/b`. En ese caso la antigua se guarda bajo
@@ -163,7 +215,8 @@ git clone <carpeta de destino>/github/OWNER/REPO/snapshots/2026-10-12T090000Z.co
 ```
 
 Para el estado de un día concreto, usa la instantánea más reciente que sea
-anterior o igual a ese día.
+anterior o igual a ese día. En los repositorios de Radicle la ruta es
+`radicle/<nombre>/<id>/snapshots/`.
 
 ## Retención
 
@@ -214,8 +267,9 @@ de cero en la nueva. Para conservarlas, mueve tú el contenido antes de cambiar.
 
 ## Limitaciones conocidas
 
-- Solo repositorios **públicos** de GitHub. No se copian issues, pull requests
-  ni releases anteriores al último.
+- Solo repositorios **públicos** de GitHub y de Radicle. No se copian issues,
+  pull requests, parches ni releases anteriores al último. Lo propio de Radicle
+  está en «Repositorios de Radicle».
 - La web **no tiene autenticación**. Úsala en una red de confianza.
 - Si el destino es una unidad de red que no distingue mayúsculas de minúsculas
   (SMB, por ejemplo), dos ramas cuyo nombre solo difiera en eso (`Foo` y `foo`)

@@ -1,7 +1,7 @@
 {
   "name": "resguard",
   "version": "0.1.0",
-  "description": "Copias periódicas de repositorios públicos de GitHub con instantáneas fechadas y avisos por Telegram",
+  "description": "Copias periódicas de repositorios públicos de GitHub y Radicle con instantáneas fechadas y avisos por Telegram",
   "license": "GPL-3.0-or-later",
   "private": true,
   "type": "module",

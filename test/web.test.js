@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { bytes, relativo, fecha, esReciente } from '../public/formato.js';
+import { bytes, relativo, fecha, esReciente, enlaceRepo } from '../public/formato.js';
 import { RAIZ } from '../src/config.js';
 
 const AHORA = new Date('2026-10-12T12:00:00Z');
@@ -41,6 +41,29 @@ test('esReciente: menos de 48 h desde la fecha', () => {
   assert.equal(esReciente('2026-10-10T12:00:00Z', AHORA), false);
   assert.equal(esReciente('2026-10-01T00:00:00Z', AHORA), false);
   assert.equal(esReciente('no es fecha', AHORA), false);
+});
+
+test('enlaceRepo: GitHub se enseña como owner/repo y enlaza a github.com', () => {
+  assert.deepEqual(enlaceRepo({ tipo: 'github', owner: 'edubox', repo: 'REsGuarD' }),
+    { prefijo: 'edubox/', nombre: 'REsGuarD', href: 'https://github.com/edubox/REsGuarD' });
+});
+
+test('enlaceRepo: Radicle se enseña con el nombre y el id abreviado, y enlaza a la web con su seed', () => {
+  const f = { tipo: 'radicle', owner: 'heartwood', repo: 'z3gqcJUoA1n9HaHKufZs5FCSGazv5', seed: 'seed.radicle.xyz' };
+  assert.deepEqual(enlaceRepo(f), {
+    prefijo: '',
+    nombre: 'heartwood rad:z3gq…azv5',
+    href: 'https://radicle.network/nodes/seed.radicle.xyz/rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5',
+  });
+});
+
+test('la tarjeta y los diálogos nombran el repositorio con enlaceRepo', async () => {
+  const js = await leer('app.js');
+  assert.match(js, /href: enlace\.href/);
+  assert.match(js, /#editar-titulo'\)\.textContent = nombreDe\(f\)/);
+  assert.match(js, /`Quitar \$\{nombreDe\(f\)\}`/);
+  assert.doesNotMatch(js, /github\.com|\$\{f\.owner\}/);
+  assert.match(await leer('index.html'), /placeholder="owner\/repo, URL de GitHub o de Radicle"/);
 });
 
 test('la tarjeta pinta la fecha del release y la insignia <48h, con estilo que respeta reduced-motion', async () => {

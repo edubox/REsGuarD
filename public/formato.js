@@ -28,3 +28,13 @@ export function esReciente(iso, ahora = new Date(), horas = 48) {
   // Una fecha inválida da NaN, y NaN < x es false.
   return ahora.getTime() - new Date(iso).getTime() < horas * 3600 * 1000;
 }
+
+// Cómo se nombra y adónde enlaza cada repositorio. El id de Radicle es largo: se enseñan los extremos.
+export function enlaceRepo(f) {
+  if (f.tipo !== 'radicle') return { prefijo: `${f.owner}/`, nombre: f.repo, href: `https://github.com/${f.owner}/${f.repo}` };
+  return {
+    prefijo: '',
+    nombre: `${f.owner} rad:${f.repo.slice(0, 4)}…${f.repo.slice(-4)}`,
+    href: `https://radicle.network/nodes/${f.seed}/rad:${f.repo}`,
+  };
+}
