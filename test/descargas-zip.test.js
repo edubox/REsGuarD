@@ -19,7 +19,7 @@ const NUEVA = '2026-10-19T090000Z.code.bundle';
 const WIKI = '2026-10-19T090000Z.wiki.bundle';
 const GRANDE = 32 * 1024 * 1024; // no cabe en los búferes del socket: la respuesta se queda a medias
 
-async function montar(t) {
+async function montar(t, { envolver = (a) => a, ...opciones } = {}) {
   const base = await tmp();
   t.after(() => fs.rm(base, { recursive: true, force: true }));
   const store = abrirStore(':memory:');
@@ -30,7 +30,7 @@ async function montar(t) {
   const planificador = { encolar: () => true, estado: () => ({ enCurso: null, cola: [] }) };
   const datos = path.join(base, 'datos');
   const app = crearApp({
-    store, almacen, planificador, notificador: {}, tipos: {},
+    store, almacen: envolver(almacen), planificador, notificador: {}, tipos: {}, ...opciones,
     publico: path.join(base, 'public'), datos, ahora: () => AHORA,
   });
   const servidor = app.listen(0);
@@ -375,6 +375,80 @@ test('instantánea que no está: 404; destino sin marca: 503', async (t) => {
     assert.equal(r.status, 503, ruta);
     assert.match(r.json.error, /marca/);
   }
+});
+
+// La situación: git ya ha salido y aún queda salida suya sin enviar. El git falso
+// deja un hijo escribiendo y sale, para no depender del tamaño de los búferes.
+test('abortar cuando git archive ya ha salido libera el turno y borra el clon', async (t) => {
+  const m = await montar(t);
+  const origen = await origenCon(m, { uno: '1' });
+  await m.instantanea(origen, NUEVA);
+  const zip = `${m.api}/instantaneas/${NUEVA}/zip`;
+  const bin = path.join(m.base, 'bin');
+  const pid = path.join(m.base, 'pid');
+  await fs.mkdir(bin);
+  const antes = process.env.PATH;
+  await fs.writeFile(path.join(bin, 'git'), `#!/bin/sh
+case " $* " in
+  *" archive "*) head -c ${GRANDE} /dev/zero & echo $$ > '${pid}' ;;
+  *) PATH='${antes}' exec git "$@" ;;
+esac
+`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${antes}`;
+  const reponer = () => { process.env.PATH = antes; };
+  t.after(reponer);
+  const { peticion, respuesta } = m.abrir(zip);
+  assert.equal((await respuesta).statusCode, 200);
+  await hasta(() => existsSync(pid) && !existsSync(`/proc/${readFileSync(pid, 'utf8').trim()}`), 'git salido');
+  await pausa();
+  reponer();
+  peticion.destroy();
+  await hasta(() => m.temporales().length === 0, 'carpeta borrada');
+  assert.equal((await m.pedir(zip)).status, 200);
+});
+
+test('un cliente parado no retiene el turno: se le corta por inactividad', async (t) => {
+  // Holgado: mientras comprime un fichero grande, git no escribe nada durante un rato.
+  const m = await montar(t, { inactividad: 5000 });
+  const zip = await instantaneaGrande(m);
+  const parado = m.abrir(zip);
+  const r = await parado.respuesta;
+  assert.equal(r.statusCode, 200);
+  const segunda = await m.pedir(zip);
+  assert.equal(segunda.status, 200);
+  assert.ok(leerZip(segunda.cuerpo));
+  await assert.rejects(leerTodo(r), /aborted/);
+  await hasta(() => m.temporales().length === 0, 'carpeta borrada');
+});
+
+test('los ficheros salen como están en el commit: sin CRLF, ident ni recodificación', async (t) => {
+  const m = await montar(t);
+  const texto = 'a\nb\n$Id$\n';
+  const atributos = '* text eol=crlf ident\nrecodificado working-tree-encoding=UTF-16\n';
+  const origen = await crearOrigen(m.base);
+  // Primero sin atributos y con fecha antigua: con ellos, «git add» leería el fichero como UTF-16.
+  const recodificado = path.join(origen.wt, 'recodificado');
+  await fs.writeFile(recodificado, 'hola\n');
+  await fs.utimes(recodificado, new Date(0), new Date(0));
+  await commit(origen, 'f', texto);
+  await commit(origen, '.gitattributes', atributos);
+  await m.instantanea(origen, NUEVA);
+  const r = await m.pedir(`${m.api}/instantaneas/${NUEVA}/zip`);
+  assert.equal(r.status, 200);
+  const salida = textos(r.cuerpo);
+  assert.equal(salida['proyecto-2026-10-19T090000Z/f'], texto);
+  assert.equal(salida['proyecto-2026-10-19T090000Z/recodificado'], 'hola\n');
+});
+
+test('release.zip: si un fichero listado desaparece antes de empezar, 404 y no un zip incompleto', async (t) => {
+  const m = await montar(t, {
+    envolver: (a) => ({ ...a, rutaRelease: async (f, n) => (n === 'b' ? null : a.rutaRelease(f, n)) }),
+  });
+  await m.poner('release/a', 'a');
+  await m.poner('release/b', 'b');
+  const r = await m.pedir(`${m.api}/release.zip`);
+  assert.equal(r.status, 404);
+  assert.deepEqual(r.json, { error: 'Ese fichero ya no está guardado' });
 });
 
 test('crearServicio borra los restos de descargas', async (t) => {

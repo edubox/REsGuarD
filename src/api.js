@@ -13,7 +13,7 @@ const RE_CHAT = /^(-?\d{1,20}|@[A-Za-z0-9_]{3,64})$/;
 const entero = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
 const enmascarar = (t) => (t ? `••••${t.slice(-4)}` : '');
 
-export function crearApp({ store, almacen, planificador, notificador, tipos, publico, datos, ahora = () => new Date() }) {
+export function crearApp({ store, almacen, planificador, notificador, tipos, publico, datos, ahora = () => new Date(), inactividad }) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '10kb' }));
@@ -222,7 +222,7 @@ export function crearApp({ store, almacen, planificador, notificador, tipos, pub
     });
   }));
 
-  montarDescargas(app, { store, almacen, datos, vista, fuenteDe });
+  montarDescargas(app, { store, almacen, datos, vista, fuenteDe, inactividad });
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
   app.use(express.static(publico));

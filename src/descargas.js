@@ -106,6 +106,9 @@ function lanzarGit(args, senal, alSalida) {
       } catch {
         // ya había salido
       }
+      // Si git salió con la salida frenada por el cliente, «close» no llega hasta
+      // que alguien la lea o se cierre.
+      hijo.stdout?.destroy();
     };
     senal.addEventListener('abort', matar, { once: true });
     hijo.stderr.on('data', (d) => { errores = (errores + d).slice(-2000); });
@@ -136,15 +139,18 @@ async function ramaPrincipal(repo) {
 
 // Zip de una instantánea: se clona en el disco local y «git archive» escribe en
 // la respuesta. Solo termina la respuesta si git sale bien.
-async function archivar({ bundle, repo, raiz, nombre, res, senal }) {
+async function archivar({ bundle, repo, raiz, nombre, res, senal, inactividad }) {
   await lanzarGit(['-c', 'init.defaultBranch=main', 'clone', '-q', '--bare', bundle, repo], senal);
   await fs.mkdir(path.join(repo, 'info'), { recursive: true });
   // Manda sobre el .gitattributes del repo: el zip lleva todos los ficheros tal cual.
-  await fs.writeFile(path.join(repo, 'info', 'attributes'), '* -export-ignore -export-subst\n');
+  await fs.writeFile(path.join(repo, 'info', 'attributes'), '* -export-ignore -export-subst -text -ident !working-tree-encoding\n');
   const ref = await ramaPrincipal(repo);
   await lanzarGit([`--git-dir=${repo}`, 'archive', '--format=zip', `--prefix=${raiz}/`, ref], senal, (salida) => {
     salida.once('data', (primero) => {
       cabecerasZip(res, nombre);
+      // Un cliente parado retendría el turno para siempre. Desde el primer byte:
+      // mientras se clona no hay actividad y no es culpa suya.
+      res.setTimeout(inactividad, () => res.destroy());
       res.write(primero);
       salida.pipe(res, { end: false });
     });
@@ -162,7 +168,7 @@ function crearCola() {
 }
 
 // Rutas de solo lectura sobre lo guardado.
-export function montarDescargas(app, { store, almacen, datos, vista, fuenteDe }) {
+export function montarDescargas(app, { store, almacen, datos, vista, fuenteDe, inactividad = 5 * 60 * 1000 }) {
   const enTurno = crearCola();
   const ruta = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -209,9 +215,11 @@ export function montarDescargas(app, { store, almacen, datos, vista, fuenteDe })
       const lista = await almacen.ficherosRelease(f);
       const conDatos = await Promise.all(lista.map(async ({ nombre }) => {
         const fichero = await almacen.rutaRelease(f, nombre);
-        return fichero && { nombre, ruta: fichero, antes: await fs.stat(fichero) };
+        // Borrado desde que se listó: mejor fallar que dar un zip al que le falta.
+        if (!fichero) throw new ErrorHttp(404, NO_ESTA);
+        return { nombre, ruta: fichero, antes: await fs.stat(fichero) };
       }));
-      return [conDatos.filter(Boolean), await almacen.metaRelease(f)];
+      return [conDatos, await almacen.metaRelease(f)];
     })());
     if (!ficheros.length) throw new ErrorHttp(404, NO_ESTA);
     const tag = String(meta?.tag ?? '').replace(/[^\p{L}\p{N}._+-]+/gu, '-').replace(/^-+|-+$/g, '');
@@ -241,7 +249,7 @@ export function montarDescargas(app, { store, almacen, datos, vista, fuenteDe })
       try {
         try {
           await fs.mkdir(temporales, { recursive: true });
-          await archivar({ bundle, repo, raiz, nombre: `${raiz}.zip`, res, senal: corte.signal });
+          await archivar({ bundle, repo, raiz, nombre: `${raiz}.zip`, res, senal: corte.signal, inactividad });
         } finally {
           await fs.rm(repo, { recursive: true, force: true });
         }
