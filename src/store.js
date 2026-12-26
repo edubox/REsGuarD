@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS fuentes(
   release_id TEXT,
   release_tag TEXT,
   release_fecha TEXT,
+  seed TEXT,
   clave_avisada TEXT,
   bytes_espejo INTEGER NOT NULL DEFAULT 0,
   bytes_instantaneas INTEGER NOT NULL DEFAULT 0,
@@ -56,16 +57,16 @@ export function abrirStore(ruta) {
   db.exec(ESQUEMA);
   // Columnas añadidas después de la primera versión: una base antigua las gana al abrirse.
   const columnas = new Set(db.prepare('PRAGMA table_info(fuentes)').all().map((c) => c.name));
-  if (!columnas.has('release_fecha')) db.exec('ALTER TABLE fuentes ADD COLUMN release_fecha TEXT');
+  for (const c of ['release_fecha', 'seed']) if (!columnas.has(c)) db.exec(`ALTER TABLE fuentes ADD COLUMN ${c} TEXT`);
 
   const fuente = (id) => db.prepare('SELECT * FROM fuentes WHERE id = ?').get(id) ?? null;
 
   return {
     fuente,
-    crearFuente({ tipo, owner, repo, frecuenciaHoras, diasGuardar, ahora }) {
+    crearFuente({ tipo, owner, repo, frecuenciaHoras, diasGuardar, ahora, seed = null }) {
       const r = db
-        .prepare('INSERT INTO fuentes(tipo, owner, repo, frecuencia_horas, dias_guardar, creada) VALUES (?,?,?,?,?,?)')
-        .run(tipo, owner, repo, frecuenciaHoras, diasGuardar, ahora.toISOString());
+        .prepare('INSERT INTO fuentes(tipo, owner, repo, frecuencia_horas, dias_guardar, creada, seed) VALUES (?,?,?,?,?,?,?)')
+        .run(tipo, owner, repo, frecuenciaHoras, diasGuardar, ahora.toISOString(), seed);
       return fuente(r.lastInsertRowid);
     },
     fuentes: () => db.prepare('SELECT * FROM fuentes ORDER BY owner, repo').all(),

@@ -122,3 +122,28 @@ test('release_fecha: se guarda y una base antigua sin la columna la gana al abri
   abrirStore(ruta).cerrar();
   await fsp.rm(dir, { recursive: true, force: true });
 });
+
+test('seed: se guarda al crear, es null sin ella y una base antigua sin la columna la gana', async () => {
+  const s = abrirStore(':memory:');
+  assert.equal(nueva(s, { tipo: 'radicle', seed: 's.test' }).seed, 's.test');
+  assert.equal(nueva(s).seed, null);
+
+  const { default: Database } = await import('better-sqlite3');
+  const os = await import('node:os');
+  const fsp = await import('node:fs/promises');
+  const pathm = await import('node:path');
+  const dir = await fsp.mkdtemp(pathm.join(os.tmpdir(), 'resguard-store-'));
+  const ruta = pathm.join(dir, 'vieja.db');
+  const vieja = new Database(ruta);
+  vieja.exec(`CREATE TABLE fuentes(id INTEGER PRIMARY KEY AUTOINCREMENT, tipo TEXT NOT NULL, owner TEXT NOT NULL,
+    repo TEXT NOT NULL, frecuencia_horas INTEGER NOT NULL, dias_guardar INTEGER NOT NULL, release_fecha TEXT, creada TEXT NOT NULL)`);
+  vieja.prepare("INSERT INTO fuentes(tipo, owner, repo, frecuencia_horas, dias_guardar, creada) VALUES ('github','o','r',24,30,'x')").run();
+  vieja.close();
+  const s2 = abrirStore(ruta);
+  assert.equal(s2.fuente(1).seed, null);
+  assert.equal(nueva(s2, { tipo: 'radicle', repo: 'z', seed: 's.test' }).seed, 's.test');
+  s2.cerrar();
+  // Abrirla otra vez no debe intentar añadir la columna de nuevo.
+  abrirStore(ruta).cerrar();
+  await fsp.rm(dir, { recursive: true, force: true });
+});
