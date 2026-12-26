@@ -25,6 +25,7 @@ Copias de seguridad periódicas de repositorios públicos de GitHub y de Radicle
 - [x] Despliegue con Docker (Dockerfile, compose y comprobación automática en GitHub)
 - [x] Fecha de publicación del último release en la tarjeta, con insignia «<48h» si es reciente
 - [x] Copias de repositorios de Radicle (código y último release), probadas contra un seed real
+- [x] Radicle: correcciones de la revisión final
 
 ## Tareas Pendientes
 

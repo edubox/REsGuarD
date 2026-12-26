@@ -376,3 +376,59 @@ test('instantaneas descarta ficheros cuya marca no es una fecha válida', async 
   await fs.writeFile(path.join(dir, '2026-10-12T090000Z.code.bundle'), 'x');
   assert.deepEqual((await almacen.instantaneas(F)).map((i) => i.marca), ['2026-10-12T090000Z']);
 });
+
+// Lo que deja un proceso muerto entre los dos renombrados de reemplazarDir.
+async function aMedioSustituir() {
+  const { base, almacen } = await nuevo();
+  const local = path.join(base, 'local');
+  await fs.mkdir(local);
+  await fs.writeFile(path.join(local, 'release.json'), 'bueno');
+  await almacen.reemplazarDir(local, F, 'release');
+  const final = path.join(almacen.rutaFuente(F), 'release');
+  await fs.rename(final, `${final}.viejo`);
+  return { base, almacen, local, final };
+}
+
+test('release.viejo se restaura antes de leer lo guardado', async () => {
+  const lecturas = {
+    existe: async ({ almacen }) => assert.equal(await almacen.existe(F, 'release', 'release.json'), true),
+    leer: async ({ almacen }) => assert.equal(await almacen.leer(F, 'release', 'release.json'), 'bueno'),
+    traerDir: async ({ base, almacen }) => assert.equal(await almacen.traerDir(F, 'release', path.join(base, 'vuelta')), true),
+  };
+  for (const [nombre, comprobar] of Object.entries(lecturas)) {
+    const e = await aMedioSustituir();
+    await comprobar(e);
+    assert.deepEqual(await fs.readdir(e.almacen.rutaFuente(F)), ['release'], nombre);
+  }
+});
+
+test('reemplazarDir restaura release.viejo antes de borrarlo: si la sustitución falla, sigue guardado', async (t) => {
+  const { almacen, local, final } = await aMedioSustituir();
+  const renombrar = fs.rename;
+  t.mock.method(fs, 'rename', async (a, b) => {
+    if (String(a).endsWith('.nuevo')) throw new Error('corte');
+    return renombrar(a, b);
+  });
+  await assert.rejects(almacen.reemplazarDir(local, F, 'release'), /corte/);
+  t.mock.restoreAll();
+  assert.equal(await almacen.leer(F, 'release', 'release.json'), 'bueno');
+});
+
+test('con la carpeta definitiva presente, un release.viejo sobrante no la pisa', async () => {
+  const { almacen, final } = await aMedioSustituir();
+  await fs.mkdir(final);
+  await fs.writeFile(path.join(final, 'release.json'), 'nuevo');
+  assert.equal(await almacen.leer(F, 'release', 'release.json'), 'nuevo');
+});
+
+test('sin la marca no se restaura release.viejo', async () => {
+  const { base, almacen, local, final } = await aMedioSustituir();
+  await fs.rm(path.join(base, 'nas', '.resguard'));
+  for (const fn of [
+    () => almacen.existe(F, 'release', 'release.json'),
+    () => almacen.traerDir(F, 'release', path.join(base, 'vuelta')),
+    () => almacen.reemplazarDir(local, F, 'release'),
+  ]) await assert.rejects(fn(), /marca/);
+  assert.equal(existsSync(final), false);
+  assert.equal(existsSync(`${final}.viejo`), true);
+});

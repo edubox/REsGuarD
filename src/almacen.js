@@ -89,6 +89,12 @@ export function crearAlmacen({ raiz }) {
     if (!m.ok) throw new FalloCopia('almacen', m.detalle);
   }
 
+  // Si el proceso murió entre los dos renombrados de reemplazarDir, la única copia
+  // buena es la `.viejo`: vuelve a su sitio antes de leer o sustituir la carpeta.
+  async function restaurar(final) {
+    if (!existsSync(final) && existsSync(`${final}.viejo`)) await fs.rename(`${final}.viejo`, final);
+  }
+
   // Se llama al elegir la carpeta en los ajustes: la crea y deja una marca dentro.
   async function preparar(ruta) {
     if (typeof ruta !== 'string' || !path.isAbsolute(ruta) || ruta.includes('\0')) {
@@ -124,18 +130,21 @@ export function crearAlmacen({ raiz }) {
     dirValido(nombre);
     await exigirMarca();
     const origen = path.join(rutaFuente(f), nombre);
+    await restaurar(origen);
     if (!existsSync(origen)) return false;
     await rsync(origen, destino);
     return true;
   }
 
-  // Solo lectura: si un fichero está en una de las carpetas de la fuente.
+  // Si un fichero está en una de las carpetas de la fuente. Solo escribe para restaurarla.
   // Exige la marca: con la unidad sin montar no se puede saber, y no vale «no está».
   async function existe(f, nombre, fichero) {
     dirValido(nombre);
     if (typeof fichero !== 'string' || !nombreValido(fichero)) throw new Error(`Nombre de fichero no válido: ${fichero}`);
     await exigirMarca();
-    return existsSync(path.join(rutaFuente(f), nombre, fichero));
+    const dir = path.join(rutaFuente(f), nombre);
+    await restaurar(dir);
+    return existsSync(path.join(dir, fichero));
   }
 
   // Contenido de texto de uno de esos ficheros, o null si no está.
@@ -156,6 +165,7 @@ export function crearAlmacen({ raiz }) {
     const final = path.join(rutaFuente(f), nombre);
     const nuevo = `${final}.nuevo`;
     const viejo = `${final}.viejo`;
+    await restaurar(final);
     await fs.rm(nuevo, { recursive: true, force: true });
     await rsync(origen, nuevo);
     await fs.rm(viejo, { recursive: true, force: true });

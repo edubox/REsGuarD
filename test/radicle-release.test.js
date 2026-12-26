@@ -344,3 +344,94 @@ test('nombres, tag y título hostiles no salen de la carpeta release', async () 
   assert.deepEqual((await fs.readdir(e.almacen.rutaFuente(e.fuente))).sort(), ['mirror.git', 'release', 'snapshots']);
   assert.deepEqual(await fs.readdir(e.dirTrabajo), []);
 });
+
+const v = (n, artifacts) => releases(artifacts, { id: `r${n}`, tagName: `v${n}.0`, createdAt: n * 1000 }).json[0];
+const AVISO_ANTERIOR = [{
+  motivo: 'release',
+  detalle: 'El seed ofrece como último un release anterior al guardado (v1.0, frente a v2.0); se conserva el guardado',
+}];
+
+async function anteriorRechazado(despues) {
+  const e = await escenarioRadicle({
+    rutas: { [RELEASES]: { json: [v(1, [art('a', 'UNO')]), v(2, [art('b', 'DOS')])] }, [url('a')]: fichero('UNO'), [url('b')]: fichero('DOS') },
+  });
+  await copiarUna(e, M1);
+  const firma = e.fuente.release_id;
+  e.fetch.rutas[RELEASES] = { json: despues };
+  e.fetch.llamadas.length = 0;
+  const r = await copiarUna(e, M2);
+  assert.deepEqual(r.avisos, AVISO_ANTERIOR);
+  assert.equal(r.cambios, false);
+  assert.deepEqual(Object.keys(r.parche), ['huella_refs']);
+  assert.equal(e.fuente.release_id, firma);
+  assert.equal(e.fuente.release_tag, 'v2.0');
+  assert.deepEqual(await guardados(e), ['b', 'release.json']);
+  assert.equal(await leer(e, 'b'), 'DOS');
+  assert.deepEqual(descargadas(e), []);
+}
+
+test('el seed solo lista un release anterior al guardado: no lo sustituye', async () => {
+  await anteriorRechazado([v(1, [art('a', 'UNO')])]);
+});
+
+test('el guardado queda retirado y se elige uno anterior: se conserva el guardado', async () => {
+  await anteriorRechazado([v(1, [art('a', 'UNO')]), v(2, [retirado(art('b', 'DOS'))])]);
+});
+
+test('otro release con la misma fecha que el guardado sí lo sustituye', async () => {
+  const e = await conUnoGuardado();
+  e.fetch.rutas[RELEASES] = releases([art('app', 'UNO')], { id: 'r0', tagName: 'v1.1' });
+  const r = await copiarUna(e, M2);
+  assert.deepEqual(r.avisos, []);
+  assert.equal(e.fuente.release_tag, 'v1.1');
+});
+
+test('muchos omitidos: se nombran cinco, recortados, y el resto se cuenta', async () => {
+  const largo = 'x'.repeat(150);
+  const malos = [largo, 'm2', 'm3', 'm4', 'm5', 'm6', 'm7'].map((n) => art(n, n, []));
+  const e = await conRelease([art('app', 'UNO'), ...malos], { [url('app')]: fichero('UNO') });
+  const r = await copiarUna(e, M1);
+  const causa = '(sin dirección https)';
+  assert.equal(r.avisos[0].detalle, `No se guardaron 7 ficheros: ${'x'.repeat(59)}… ${causa}, `
+    + ['m2', 'm3', 'm4', 'm5'].map((n) => `${n} ${causa}`).join(', ') + ' y 2 más');
+});
+
+// `app` se guarda y `b` falla siempre.
+async function conFalloPermanente() {
+  const e = await conRelease([art('app', 'UNO'), art('b', 'DOS')], { [url('app')]: fichero('UNO') });
+  await copiarUna(e, M1);
+  return e;
+}
+const FALLA_B = [{ motivo: 'release', detalle: 'No se guardaron 1 ficheros: b (fallo al descargar)' }];
+
+test('descarga que falla siempre: no se reescribe la carpeta ni cuenta como cambio', async () => {
+  const e = await conFalloPermanente();
+  const antes = await fs.stat(dirRelease(e));
+  for (const marca of [M2, '2026-10-14T090000Z']) {
+    e.fetch.llamadas.length = 0;
+    const r = await copiarUna(e, marca);
+    assert.deepEqual(r.avisos, FALLA_B);
+    assert.equal(r.cambios, false);
+    assert.deepEqual(Object.keys(r.parche), ['huella_refs']);
+    assert.equal(e.fuente.release_id, null);
+    assert.deepEqual(descargadas(e), [url('b')]);
+  }
+  assert.equal((await fs.stat(dirRelease(e))).ino, antes.ino);
+  assert.deepEqual(await guardados(e), ['app', 'release.json']);
+});
+
+test('con una descarga que falla siempre, un fichero guardado y dañado sí se repone', async () => {
+  const e = await conFalloPermanente();
+  await fs.writeFile(path.join(dirRelease(e), 'app'), 'MAL');
+  const r = await copiarUna(e, M2);
+  assert.equal(r.cambios, true);
+  assert.equal(await leer(e, 'app'), 'UNO');
+});
+
+test('con una descarga que falla siempre, si la fuente no anotó el release se vuelve a anotar', async () => {
+  const e = await conFalloPermanente();
+  e.fuente.release_tag = null;
+  const r = await copiarUna(e, M2);
+  assert.equal(r.parche.release_tag, 'v1.0');
+  assert.equal(r.parche.release_id, null);
+});

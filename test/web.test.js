@@ -60,6 +60,7 @@ test('enlaceRepo: Radicle se enseña con el nombre y el id abreviado, y enlaza a
 test('la tarjeta y los diálogos nombran el repositorio con enlaceRepo', async () => {
   const js = await leer('app.js');
   assert.match(js, /href: enlace\.href/);
+  assert.match(js, /h\('span', \{ class: 'owner' \}, enlace\.prefijo\), enlace\.nombre\)/);
   assert.match(js, /#editar-titulo'\)\.textContent = nombreDe\(f\)/);
   assert.match(js, /`Quitar \$\{nombreDe\(f\)\}`/);
   assert.doesNotMatch(js, /github\.com|\$\{f\.owner\}/);

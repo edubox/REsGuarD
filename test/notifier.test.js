@@ -155,3 +155,21 @@ test('si guardar clave_avisada lanza, avisar no lanza y el aviso cuenta como env
   assert.equal(r.enviado, true);
   assert.equal(m.enviados.length, 1);
 });
+
+test('un detalle enorme se recorta para que el mensaje quepa en Telegram', async () => {
+  const { n, enviados, poner } = montar();
+  await n.avisar(poner({ estado: 'aviso', motivo: 'release' }), { detalle: 'a' + '😀'.repeat(5000) });
+  const texto = enviados[0].cuerpo.text;
+  assert.ok(texto.length <= 4096, String(texto.length));
+  assert.ok(texto.length >= 4094, String(texto.length));
+  assert.ok(texto.isWellFormed?.() ?? true);
+  assert.match(texto, /…\nSe conserva lo ya guardado\. Última instantánea: ninguna$/);
+});
+
+test('ni con un nombre enorme pasa el mensaje de 4096 caracteres', async () => {
+  const { n, enviados, store } = montar();
+  const f = store.crearFuente({ tipo: 'github', owner: 'o'.repeat(5000), repo: 'r', frecuenciaHoras: 24, diasGuardar: 30, ahora: new Date() });
+  store.actualizarFuente(f.id, { estado: 'error', motivo: 'red' });
+  await n.avisar(store.fuente(f.id), { detalle: 'x' });
+  assert.ok(enviados[0].cuerpo.text.length <= 4096);
+});

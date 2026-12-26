@@ -1,4 +1,7 @@
-import { describirMotivo, nombreVisible } from './motivos.js';
+import { describirMotivo, nombreVisible, recortar } from './motivos.js';
+
+// Lo más que admite un mensaje de Telegram.
+const MAXIMO = 4096;
 
 const claveDe = (f) => (f.estado === 'ok' || f.estado === 'pendiente' ? 'ok' : `${f.estado}|${f.motivo}`);
 
@@ -9,9 +12,11 @@ function textoDe(fuente, detalle) {
     `${fuente.estado === 'error' ? '🔴' : '🟡'} REsGuarD · ${nombre}`,
     describirMotivo(fuente.motivo, fuente.tipo),
   ];
-  if (detalle) lineas.push(detalle);
-  lineas.push(`Se conserva lo ya guardado. Última instantánea: ${fuente.ultima_instantanea ?? 'ninguna'}`);
-  return lineas.join('\n');
+  const pie = `Se conserva lo ya guardado. Última instantánea: ${fuente.ultima_instantanea ?? 'ninguna'}`;
+  // El detalle es lo que se recorta, para que lo demás llegue entero.
+  if (detalle) lineas.push(recortar(detalle, MAXIMO - [...lineas, pie].join('\n').length - 1));
+  lineas.push(pie);
+  return recortar(lineas.join('\n'), MAXIMO);
 }
 
 export function crearNotificador({ store, fetch = globalThis.fetch }) {

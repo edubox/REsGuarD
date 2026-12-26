@@ -24,6 +24,12 @@ export function describirMotivo(motivo, tipo = 'github') {
   return motivo.split('+').map((m) => propios[m] ?? MOTIVOS[m] ?? m).join('; ');
 }
 
+// Recorta a `max` unidades, con «…», sin partir un carácter por la mitad.
+export function recortar(texto, max) {
+  if (texto.length <= max) return texto;
+  return `${texto.slice(0, Math.max(0, max - 1)).replace(/[\uD800-\uDBFF]$/, '')}…`;
+}
+
 // El repo de Radicle es un identificador largo: se enseña el nombre del proyecto y los extremos.
 export function nombreVisible(f) {
   if (f.tipo !== 'radicle') return `${f.owner}/${f.repo}`;

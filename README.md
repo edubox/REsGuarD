@@ -152,17 +152,20 @@ repositorio no se puede añadir dos veces, ni con otro seed.
 - **Último release**, si el repositorio publica releases:
   - Solo cuentan los releases y ficheros publicados por los responsables del
     repositorio (*delegates*).
-  - Solo se descarga por `https` (también tras las redirecciones).
+  - Solo se descarga por `https`: tanto la dirección inicial como la final,
+    tras las redirecciones, tienen que serlo.
   - Cada fichero se comprueba con su huella (CID con BLAKE3). Si no coincide, no
     se guarda.
   - Si algún fichero no se puede guardar, se guardan los demás y queda un aviso.
-    Si no se puede guardar ninguno, se conserva el release anterior. Los fallos
-    de descarga se reintentan en la copia siguiente.
+    Si no se puede guardar ningún sustituto, el release anterior se conserva tal
+    cual, aunque sus ficheros estén retirados. Los fallos de descarga se
+    reintentan en la copia siguiente.
   - Los ficheros ya guardados de un release se conservan aunque el seed deje de
     ofrecerlos, salvo los retirados (*redacted*) por su autor o por un
     responsable.
   - Un release nuevo sustituye al anterior, aunque del nuevo solo se haya podido
-    guardar una parte.
+    guardar una parte. Uno más antiguo nunca sustituye a otro más nuevo ya
+    guardado: queda un aviso.
 
 Los ficheros de un release vienen de terceros: la huella garantiza que son los
 publicados, no que sean seguros.
@@ -178,7 +181,8 @@ publicados, no que sean seguros.
 
 No se puede cambiar en un repositorio ya añadido. Quítalo **sin marcar** «Borrar
 también las copias guardadas» y vuelve a añadirlo con la dirección del otro
-seed. Usa la misma carpeta si el nombre del proyecto no ha cambiado.
+seed. Usa la misma carpeta solo si el nuevo seed da el mismo nombre de proyecto
+(si su API no responde, la carpeta será `repo`).
 
 ## Qué guarda de cada repositorio
 
