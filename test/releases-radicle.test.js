@@ -64,6 +64,19 @@ test('respuestas raras no revientan', () => {
   assert.equal(elegirRelease([rel('1', 1, [art('a')])], undefined), null);
   const raro = { ...art('a'), locations: [null, { url: 7 }], redactions: 'x' };
   assert.deepEqual(elegirRelease([rel('1', 1, [raro])], [D]).artefactos[0].urls, []);
+  const { tagName, ...sinTag } = rel('1', 1, [art('a')]);
+  for (const oid of [{ toString: 1, valueOf: 1 }, ['abc'], 7, null]) {
+    assert.equal(elegirRelease([{ ...sinTag, oid }], [D]).tag, '', JSON.stringify(oid));
+  }
+});
+test('las direcciones con espacios en blanco se descartan', () => {
+  const urls = ['https://a.test/a https://m.test/a', 'https://a.test/\nx', 'https://a.test/\tx', 'https://b.test/a'];
+  assert.deepEqual(elegirRelease([rel('1', 1, [art('a', { urls })])], [D]).artefactos[0].urls, ['https://b.test/a']);
+});
+test('a igual fecha decide el id, no el orden de la lista', () => {
+  const a = rel('1', 5, [art('a')]), b = rel('2', 5, [art('b')]);
+  assert.equal(elegirRelease([a, b], [D]).id, '2');
+  assert.equal(elegirRelease([b, a], [D]).id, '2');
 });
 test('cumpleCid: BLAKE3 del fichero vacío (vector conocido)', async () => {
   const cid = cidDe('af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262');

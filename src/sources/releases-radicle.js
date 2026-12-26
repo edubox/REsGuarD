@@ -17,7 +17,7 @@ function artefactosDe(release, responsables) {
     .map((a) => ({
       nombre: a.name,
       cid: a.cid,
-      urls: lista(a.locations).map((l) => l?.url).filter((u) => texto(u) && u.startsWith('https://')),
+      urls: lista(a.locations).map((l) => l?.url).filter((u) => texto(u) && u.startsWith('https://') && !/\s/.test(u)),
     }));
 }
 
@@ -33,7 +33,9 @@ export function elegirRelease(releases, delegados) {
   for (const r of lista(releases)) {
     if (!texto(r?.id) || !responsables.has(r.creator?.id) || typeof r.createdAt !== 'number') continue;
     const fecha = new Date(r.createdAt * 1000);
-    if (Number.isNaN(fecha.getTime()) || (ultimo && fecha <= ultimo.fecha)) continue;
+    if (Number.isNaN(fecha.getTime())) continue;
+    // A igual fecha decide el id: el seed no tiene por qué listar siempre en el mismo orden.
+    if (ultimo && (fecha < ultimo.fecha || (+fecha === +ultimo.fecha && r.id <= ultimo.r.id))) continue;
     const artefactos = artefactosDe(r, responsables);
     if (artefactos.length > 0) ultimo = { r, fecha, artefactos };
   }
@@ -41,7 +43,7 @@ export function elegirRelease(releases, delegados) {
   const { r, fecha, artefactos } = ultimo;
   return {
     id: r.id,
-    tag: texto(r.tagName) ? r.tagName : String(r.oid ?? '').slice(0, 7),
+    tag: texto(r.tagName) ? r.tagName : texto(r.oid) ? r.oid.slice(0, 7) : '',
     titulo: texto(r.title) ? r.title : '',
     fecha: fecha.toISOString(),
     firma: firmaDe(r.id, artefactos),
