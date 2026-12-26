@@ -1,37 +1,8 @@
-import { bytes, relativo, fecha, esReciente, enlaceRepo } from './formato.js';
+import { bytes, relativo, fecha, esReciente, enlaceRepo, enlacesDescarga, ESTADOS } from './formato.js';
+import { h, api, dato } from './dom.js';
 import { claveDePintado, haCambiado, textoDeBanda, avisoDeEstado, CADUCIDAD_AVISO } from './estado.js';
 
 const $ = (selector) => document.querySelector(selector);
-const ESTADOS = { ok: 'Al día', aviso: 'Con avisos', error: 'Fallo', pendiente: 'Pendiente', pausada: 'En pausa' };
-
-// Crea elementos sin pasar nunca por HTML: todo texto ajeno (nombres, errores de
-// git o de Telegram) entra como nodo de texto.
-function h(etiqueta, atributos = {}, ...hijos) {
-  const el = document.createElement(etiqueta);
-  for (const [clave, valor] of Object.entries(atributos)) {
-    if (valor == null || valor === false) continue;
-    if (clave.startsWith('on')) el.addEventListener(clave.slice(2), valor);
-    else el.setAttribute(clave, valor === true ? '' : valor);
-  }
-  for (const hijo of hijos.flat()) if (hijo != null && hijo !== false) el.append(hijo);
-  return el;
-}
-
-async function api(metodo, ruta, cuerpo) {
-  let r;
-  try {
-    r = await fetch(ruta, {
-      method: metodo,
-      headers: cuerpo ? { 'Content-Type': 'application/json' } : undefined,
-      body: cuerpo ? JSON.stringify(cuerpo) : undefined,
-    });
-  } catch {
-    throw new Error('No se pudo contactar con el servidor');
-  }
-  const datos = r.status === 204 ? null : await r.json().catch(() => null);
-  if (!r.ok) throw new Error(datos?.error ?? `Error ${r.status}`);
-  return datos;
-}
 
 function decir(el, texto, bien = false) {
   el.textContent = texto;
@@ -43,17 +14,16 @@ function nombreDe(f) {
   return `${prefijo}${nombre}`;
 }
 
-const dato = (etiqueta, valor, nota) => h('div', {}, h('dt', {}, etiqueta), h('dd', {}, valor, nota && h('small', {}, nota)));
-
 function tarjeta(f) {
   const trabajando = f.en_curso || f.en_cola;
   const estado = f.activa ? f.estado : 'pausada';
   const total = f.bytes_espejo + f.bytes_instantaneas + f.bytes_release;
   const conProblema = f.activa && (f.estado === 'aviso' || f.estado === 'error');
   const enlace = enlaceRepo(f);
+  const enlaces = enlacesDescarga(f.id);
   return h('article', { class: `tarjeta estado-${estado}${trabajando ? ' trabajando' : ''}` },
     h('header', {},
-      h('a', { class: 'nombre', href: enlace.href, target: '_blank', rel: 'noreferrer' },
+      h('a', { class: 'nombre', href: enlaces.pagina },
         h('span', { class: 'owner' }, enlace.prefijo), enlace.nombre),
       h('span', { class: 'estado' }, f.en_curso ? 'Copiando…' : f.en_cola ? 'En cola' : ESTADOS[estado] ?? estado)),
     conProblema && h('p', { class: 'motivo' },
@@ -67,7 +37,7 @@ function tarjeta(f) {
       dato('Espacio', bytes(total), `${bytes(f.bytes_instantaneas)} en instantáneas`),
       dato('Días disponibles', String(f.dias_disponibles), `${f.num_instantaneas} instantáneas · guarda ${f.dias_guardar} d`),
       dato('Último release', [
-        f.release_tag || '—',
+        f.release_tag ? h('a', { href: enlaces.release }, f.release_tag) : '—',
         f.release_tag && esReciente(f.release_fecha) &&
           h('span', { class: 'insignia-nueva', title: 'Publicado hace menos de 48 horas' }, '<48h'),
       ], [f.release_fecha && `publicado el ${fecha(f.release_fecha)}`, f.bytes_release && bytes(f.bytes_release)]

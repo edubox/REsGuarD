@@ -210,6 +210,32 @@ para traerla de una instantánea a un clon:
 git fetch <instantánea>.code.bundle 'refs/conservadas/*:refs/conservadas/*'
 ```
 
+## Ver y descargar desde la web
+
+El nombre de cada repositorio en la lista abre su página, con el enlace al
+origen, el estado, el último release (notas, ficheros y los que no se pudieron
+guardar), las instantáneas del código y de la wiki y el historial de copias.
+
+Se puede descargar:
+
+- **Cada fichero del release**, tal como está guardado. En la lista, la versión
+  del release lo descarga directamente si solo tiene un fichero; si tiene varios
+  o ninguno, lleva a la página.
+- **Todo en un zip**: los ficheros del release, sin recomprimir (con dos o más).
+- **Cada instantánea como `.zip`**: los ficheros de la rama principal en esa
+  fecha. Se genera al pedirlo y puede tardar en empezar (se clona la instantánea
+  en `RESGUARD_DATOS`, que necesita ese espacio libre mientras tanto). Se genera
+  uno a la vez: si hay otro en curso, espera. Una descarga parada más de 5
+  minutos se corta.
+- **Cada instantánea como `.bundle`**: el repositorio entero con su historia
+  (ver «Restaurar»).
+
+Mirar y descargar no escribe nada en la carpeta de destino; si no está
+disponible, no se sirve nada.
+
+**La web no tiene contraseña**: cualquiera que llegue a ella en tu red puede
+descargar todo lo guardado.
+
 ## Restaurar
 
 Una instantánea es un fichero autosuficiente:

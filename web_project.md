@@ -29,10 +29,11 @@ Copias de seguridad periódicas de repositorios públicos de GitHub y de Radicle
 - [x] Soporte de Radicle desplegado en pm2
 - [x] Soporte de Radicle publicado en GitHub
 - [x] Token e ID de conversación de Telegram configurados en Ajustes
+- [x] Página de cada repositorio y descargas desde el navegador
 
 ## Tareas Pendientes
 
-- [ ] Página de cada repositorio y descargas desde el navegador
+- [ ] Desplegar y publicar la página de cada repositorio
 - [ ] Revisar la web en el navegador (claro, oscuro y móvil)
 
 ## Notas

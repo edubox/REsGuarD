@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { bytes, relativo, fecha, esReciente, enlaceRepo } from '../public/formato.js';
+import { bytes, relativo, fecha, esReciente, enlaceRepo, enlacesDescarga } from '../public/formato.js';
 import { RAIZ } from '../src/config.js';
 
 const AHORA = new Date('2026-10-12T12:00:00Z');
@@ -59,7 +59,9 @@ test('enlaceRepo: Radicle se enseña con el nombre y el id abreviado, y enlaza a
 
 test('la tarjeta y los diálogos nombran el repositorio con enlaceRepo', async () => {
   const js = await leer('app.js');
-  assert.match(js, /href: enlace\.href/);
+  // El nombre abre la página del repositorio, en la misma pestaña; el enlace externo está en ella.
+  assert.match(js, /h\('a', \{ class: 'nombre', href: enlaces\.pagina \},/);
+  assert.match(await leer('repo.js'), /href: enlace\.href, target: '_blank', rel: 'noreferrer'/);
   assert.match(js, /h\('span', \{ class: 'owner' \}, enlace\.prefijo\), enlace\.nombre\)/);
   assert.match(js, /#editar-titulo'\)\.textContent = nombreDe\(f\)/);
   assert.match(js, /`Quitar \$\{nombreDe\(f\)\}`/);
@@ -91,9 +93,11 @@ test('la página lleva el nombre, el formulario de alta y carga el script como m
 });
 
 test('el script nunca inyecta HTML: los textos ajenos se pintan como texto', async () => {
-  const js = await leer('app.js');
-  for (const prohibido of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write']) {
-    assert.equal(js.includes(prohibido), false, prohibido);
+  for (const script of ['app.js', 'repo.js', 'dom.js']) {
+    const js = await leer(script);
+    for (const prohibido of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'DOMParser', 'createContextualFragment', 'srcdoc']) {
+      assert.equal(js.includes(prohibido), false, `${script}: ${prohibido}`);
+    }
   }
 });
 
@@ -151,4 +155,36 @@ test('la tarjeta pinta el detalle del fallo como texto, con el texto completo en
   assert.match(js, /banda\.falta = avisoDeEstado\(resumen\)/);
   const css = await leer('style.css');
   assert.match(css, /\.detalle \{[^}]*line-clamp: 2;[^}]*overflow: hidden/);
+});
+
+test('enlacesDescarga: rutas de la API, con los nombres codificados', () => {
+  const e = enlacesDescarga(7);
+  const raro = 'mi app #1?.apk';
+  const codificado = 'mi%20app%20%231%3F.apk';
+  assert.equal(e.pagina, 'repo.html?id=7');
+  assert.equal(e.release, '/api/fuentes/7/release/descargar');
+  assert.equal(e.zipRelease, '/api/fuentes/7/release.zip');
+  assert.equal(e.fichero(raro), `/api/fuentes/7/release/ficheros/${codificado}`);
+  assert.equal(e.bundle(raro), `/api/fuentes/7/instantaneas/${codificado}`);
+  assert.equal(e.zipInstantanea(raro), `/api/fuentes/7/instantaneas/${codificado}/zip`);
+});
+
+test('la página del repositorio carga repo.js como módulo y la lista usa enlacesDescarga', async () => {
+  const html = await leer('repo.html');
+  assert.match(html, /<html lang="es">/);
+  assert.match(html, /<script type="module" src="repo\.js">/);
+  assert.match(html, /href="\.\/"[^>]*>← Volver</);
+  const app = await leer('app.js');
+  assert.match(app, /enlacesDescarga\(f\.id\)/);
+  // Sin «download»: con varios ficheros la ruta redirige a la página, que se bajaría como fichero.
+  assert.match(app, /h\('a', \{ href: enlaces\.release \}, f\.release_tag\)/);
+});
+
+test('las descargas de la página llevan «download»: un error no deja al usuario ante un JSON', async () => {
+  const js = await leer('repo.js');
+  const enlaces = js.match(/href: enlaces\.[a-zA-Z]+[^}]*\}/g);
+  assert.equal(enlaces.length, 4);
+  for (const e of enlaces) assert.match(e, /download: true/);
+  assert.match(js, /ficheros\.length >= 2/);
+  assert.match(js, /scrollIntoView/);
 });

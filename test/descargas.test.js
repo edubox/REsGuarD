@@ -81,6 +81,15 @@ test('detalle: fuente, release con sus ficheros, instantáneas de la más recien
   assert.deepEqual(r.json.ejecuciones.map((e) => e.id), [ej]);
 });
 
+test('detalle: cada copia del historial trae su motivo en palabras', async (t) => {
+  const m = await montar(t);
+  await sembrar(m);
+  const ej = m.store.iniciarEjecucion(m.fuente.id, AHORA);
+  m.store.terminarEjecucion(ej, { fin: AHORA, resultado: 'aviso', motivo: 'wiki+release', detalle: null, cambios: false });
+  const r = await m.pedir(`${m.api}/detalle`);
+  assert.equal(r.json.ejecuciones[0].motivo_texto, 'falló la copia de la wiki; falló la descarga del último release');
+});
+
 test('detalle: el release de Radicle trae título y omitidos; sin nada guardado es null', async (t) => {
   const m = await montar(t);
   let r = await m.pedir(`${m.api}/detalle`);

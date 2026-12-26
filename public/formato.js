@@ -38,3 +38,19 @@ export function enlaceRepo(f) {
     href: `https://radicle.network/nodes/${f.seed}/rad:${f.repo}`,
   };
 }
+
+export const ESTADOS = { ok: 'Al día', aviso: 'Con avisos', error: 'Fallo', pendiente: 'Pendiente', pausada: 'En pausa' };
+
+// La página de un repositorio y lo que se puede descargar de él.
+export function enlacesDescarga(id) {
+  const api = `/api/fuentes/${id}`;
+  const instantanea = (nombre) => `${api}/instantaneas/${encodeURIComponent(nombre)}`;
+  return {
+    pagina: `repo.html?id=${id}`,
+    release: `${api}/release/descargar`,
+    zipRelease: `${api}/release.zip`,
+    fichero: (nombre) => `${api}/release/ficheros/${encodeURIComponent(nombre)}`,
+    bundle: instantanea,
+    zipInstantanea: (nombre) => `${instantanea(nombre)}/zip`,
+  };
+}

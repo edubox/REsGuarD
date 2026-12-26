@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import yazl from 'yazl';
 import { ErrorHttp } from './errores.js';
 import { git } from './git.js';
+import { describirMotivo } from './motivos.js';
 
 const NO_ESTA = 'Ese fichero ya no está guardado';
 
@@ -192,7 +193,8 @@ export function montarDescargas(app, { store, almacen, datos, vista, fuenteDe, i
     const instantaneas = (await delDestino(almacen.instantaneas(f)))
       .map(({ nombre, tipo, fecha, bytes }) => ({ nombre, tipo, fecha, bytes }))
       .reverse();
-    res.json({ fuente: vista(f), release: guardado, instantaneas, ejecuciones: store.ejecuciones(f.id) });
+    const ejecuciones = store.ejecuciones(f.id).map((e) => ({ ...e, motivo_texto: describirMotivo(e.motivo, f.tipo) }));
+    res.json({ fuente: vista(f), release: guardado, instantaneas, ejecuciones });
   }));
 
   app.get('/api/fuentes/:id/release/ficheros/:nombre', ruta(async (req, res, next) => {

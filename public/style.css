@@ -59,7 +59,7 @@ body {
 .totales dt { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--tenue); }
 .totales dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; }
 
-button {
+button, .boton {
   font: inherit;
   border: 1px solid transparent;
   border-radius: 9px;
@@ -174,6 +174,7 @@ input[type="number"] { width: 5.5em; font-variant-numeric: tabular-nums; }
 .datos dt { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--tenue); }
 .datos dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; }
 .datos small { display: block; font-weight: 400; font-size: 12px; color: var(--tenue); }
+.datos a, .filas a.que { color: var(--acento); }
 
 .tarjeta > footer { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--linea); }
 .ruta { flex: 1; min-width: 0; margin: 0; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--tenue); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -208,6 +209,34 @@ dialog input[type="number"] { width: 7em; }
   .tarjeta > footer { flex-wrap: wrap; }
   .ruta { flex-basis: 100%; }
 }
+
+/* Página de un repositorio. */
+.boton { display: inline-block; text-decoration: none; }
+.cabecera .volver { margin-left: auto; }
+.lista > .ayuda { margin-bottom: -4px; }
+.lista > .banda { margin: 0; }
+.banda:empty { display: none; }
+h1.nombre { margin: 0; min-width: 0; font-size: 20px; }
+.origen { margin: 2px 0 0; font-size: 14px; }
+.origen a { color: var(--acento); }
+#repo header { flex-wrap: wrap; }
+.tarjeta > .ruta { margin-top: 16px; white-space: normal; overflow-wrap: anywhere; }
+.tarjeta h2 { margin: 0 0 10px; font-size: 16px; }
+.tarjeta h3 { margin: 16px 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--tenue); }
+.version { margin: 0; overflow-wrap: anywhere; }
+#release { scroll-margin-top: 16px; }
+.filas { list-style: none; margin: 10px 0 0; padding: 0; }
+.filas li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 9px 0; border-top: 1px solid var(--linea); }
+.filas .que { flex: 1; min-width: 11em; overflow-wrap: anywhere; }
+.tamano { font-size: 13px; color: var(--tenue); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.botones { display: flex; gap: 8px; }
+.botones .boton { padding: 5px 12px; font-size: 13px; }
+.historial .resultado { font-size: 13px; font-weight: 600; color: var(--color-estado); }
+.historial .motivo, .historial .detalle { flex-basis: 100%; margin: 0; }
+.estado-interrumpida { --color-estado: var(--error); }
+.estado-en_curso { --color-estado: var(--pausa); }
+.omitidos ul { margin: 0; padding-left: 20px; font-size: 14px; color: var(--aviso); overflow-wrap: anywhere; }
+.notas { margin: 0; max-height: 24em; overflow: auto; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--fondo); border: 1px solid var(--linea); border-radius: 9px; padding: 10px 12px; }
 
 /* Insignia «<48h»: el último release se publicó hace menos de 48 horas. */
 .insignia-nueva {
