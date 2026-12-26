@@ -27,12 +27,12 @@ Copias de seguridad periódicas de repositorios públicos de GitHub y de Radicle
 - [x] Copias de repositorios de Radicle (código y último release), probadas contra un seed real
 - [x] Radicle: correcciones de la revisión final
 - [x] Soporte de Radicle desplegado en pm2
+- [x] Soporte de Radicle publicado en GitHub
 - [x] Token e ID de conversación de Telegram configurados en Ajustes
 
 ## Tareas Pendientes
 
 - [ ] Revisar la web en el navegador (claro, oscuro y móvil)
-- [ ] Publicar en GitHub el soporte de Radicle
 
 ## Notas
 
