@@ -147,3 +147,13 @@ test('seed: se guarda al crear, es null sin ella y una base antigua sin la colum
   abrirStore(ruta).cerrar();
   await fsp.rm(dir, { recursive: true, force: true });
 });
+
+test('fuentePorRid: solo fuentes Radicle, sin mirar el nombre ni el seed', () => {
+  const s = abrirStore(':memory:');
+  nueva(s, { tipo: 'github', repo: 'zAbc' });
+  assert.equal(s.fuentePorRid('zAbc'), null);
+  const f = nueva(s, { tipo: 'radicle', owner: 'proyecto', repo: 'zAbc', seed: 's.test' });
+  assert.equal(s.fuentePorRid('zAbc').id, f.id);
+  // El base58 distingue mayúsculas, aunque la columna no.
+  assert.equal(s.fuentePorRid('zABC'), null);
+});

@@ -12,7 +12,20 @@ const MOTIVOS = {
   interno: 'error interno',
 };
 
-export function describirMotivo(motivo) {
+// Lo que en Radicle se dice de otra manera.
+const MOTIVOS_RADICLE = {
+  no_encontrado: 'este seed ya no ofrece el repositorio (puede seguir en otros)',
+  red: 'no se pudo conectar con el seed',
+};
+
+export function describirMotivo(motivo, tipo = 'github') {
   if (!motivo) return '';
-  return motivo.split('+').map((m) => MOTIVOS[m] ?? m).join('; ');
+  const propios = tipo === 'radicle' ? MOTIVOS_RADICLE : {};
+  return motivo.split('+').map((m) => propios[m] ?? MOTIVOS[m] ?? m).join('; ');
+}
+
+// El repo de Radicle es un identificador largo: se enseña el nombre del proyecto y los extremos.
+export function nombreVisible(f) {
+  if (f.tipo !== 'radicle') return `${f.owner}/${f.repo}`;
+  return `${f.owner} (rad:${f.repo.slice(0, 4)}…${f.repo.slice(-4)})`;
 }

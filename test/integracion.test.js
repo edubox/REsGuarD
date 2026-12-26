@@ -5,9 +5,11 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { crearServicio } from '../src/servicio.js';
 import { crearGithub } from '../src/sources/github.js';
+import { crearRadicle } from '../src/sources/radicle.js';
 import { abrirStore } from '../src/store.js';
 import { git } from '../src/git.js';
 import { tmp, crearOrigen, commit, borrarRama, falsoFetch } from './_ayuda.js';
+import { RID, RUTA, infoRepo } from './_radicle.js';
 
 async function montar(t) {
   const base = await tmp();
@@ -20,9 +22,11 @@ async function montar(t) {
     urlRepo: () => origen.bare,
     urlWiki: () => path.join(base, 'no-hay-wiki.git'),
   });
+  const fetchSeed = falsoFetch({ [RUTA]: infoRepo() });
+  const rad = crearRadicle({ fetch: fetchSeed, urlRepo: () => origen.bare });
   const mensajes = [];
   const fetchTelegram = async (_u, o) => { mensajes.push(JSON.parse(o.body).text); return new Response('{"ok":true}'); };
-  const servicio = await crearServicio({ config, tipos: { github: gh }, fetchTelegram });
+  const servicio = await crearServicio({ config, tipos: { github: gh, radicle: rad }, fetchTelegram });
   const servidor = servicio.app.listen(0);
   t.after(() => { servidor.close(); servicio.store.cerrar(); });
   const url = `http://127.0.0.1:${servidor.address().port}`;
@@ -34,7 +38,7 @@ async function montar(t) {
     });
     return { status: r.status, cuerpo: r.status === 204 ? null : await r.json() };
   };
-  return { base, origen, config, destino, servicio, mensajes, pedir };
+  return { base, origen, config, destino, servicio, mensajes, pedir, fetchSeed };
 }
 
 test('de extremo a extremo: alta por la API, copia, instantánea restaurable y salvaguarda', async (t) => {
@@ -74,6 +78,60 @@ test('de extremo a extremo: alta por la API, copia, instantánea restaurable y s
   const ejecuciones = (await m.pedir('GET', `/api/fuentes/${f.id}/ejecuciones`)).cuerpo;
   assert.deepEqual(ejecuciones.map((e) => e.resultado), ['error', 'ok']);
   assert.deepEqual(await fs.readdir(path.join(m.config.datos, 'work')).catch(() => []), []);
+});
+
+test('de extremo a extremo con Radicle: alta por la dirección web, copia restaurable y seed que deja de ofrecerlo', async (t) => {
+  const m = await montar(t);
+  await m.pedir('PUT', '/api/ajustes', {
+    carpetaDestino: m.destino, telegramToken: '123456:ABCdefGHIjklMNOpqrSTUvwxYZ', telegramChat: '42',
+  });
+  const repo = `https://app.radicle.xyz/nodes/s.test/rad:${RID}`;
+  const alta = await m.pedir('POST', '/api/fuentes', { repo, frecuenciaHoras: 1, diasGuardar: 7 });
+  assert.equal(alta.status, 201);
+  await m.servicio.planificador.esperar();
+
+  let [f] = (await m.pedir('GET', '/api/fuentes')).cuerpo;
+  assert.equal(f.estado, 'ok');
+  assert.equal(f.seed, 's.test');
+  assert.equal(f.num_instantaneas, 1);
+
+  const dir = path.join(m.destino, 'radicle', 'proyecto', RID);
+  const [bundle] = await fs.readdir(path.join(dir, 'snapshots'));
+  const restaurado = path.join(m.base, 'restaurado');
+  await git(['clone', '-q', path.join(dir, 'snapshots', bundle), restaurado]);
+  assert.equal(await fs.readFile(path.join(restaurado, 'a.txt'), 'utf8'), 'uno');
+
+  m.fetchSeed.rutas[RUTA] = { status: 404 };
+  await m.pedir('POST', `/api/fuentes/${f.id}/copiar`);
+  await m.servicio.planificador.esperar();
+  [f] = (await m.pedir('GET', '/api/fuentes')).cuerpo;
+  assert.equal(f.estado, 'error');
+  assert.equal(f.motivo, 'no_encontrado');
+  assert.deepEqual(await fs.readdir(path.join(dir, 'snapshots')), [bundle]);
+  assert.equal(m.mensajes.length, 1);
+  assert.match(m.mensajes[0], /proyecto \(rad:z3gq…azv5\)\neste seed ya no ofrece/);
+});
+
+test('sin indicar tipos, el servicio admite repositorios de Radicle', async (t) => {
+  const real = globalThis.fetch;
+  const pedidas = [];
+  // Sin red: el seed responde 404. Va antes de crear el servicio, que se queda con este fetch.
+  t.mock.method(globalThis, 'fetch', async (u, o) => {
+    if (String(u).startsWith('http://127.0.0.1:')) return real(u, o);
+    pedidas.push(String(u));
+    return new Response('', { status: 404 });
+  });
+  const base = await tmp();
+  const servicio = await crearServicio({ config: { puerto: 0, datos: path.join(base, 'data') } });
+  const servidor = servicio.app.listen(0);
+  t.after(() => { servidor.close(); servicio.store.cerrar(); });
+  const r = await fetch(`http://127.0.0.1:${servidor.address().port}/api/fuentes`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ repo: `https://s.test/${RID}.git`, frecuenciaHoras: 1, diasGuardar: 7 }),
+  });
+  assert.equal(r.status, 404);
+  assert.deepEqual(pedidas, [`https://s.test/api/v1/repos/rad:${RID}`]);
 });
 
 const T_ARRANQUE = new Date('2026-10-12T09:00:00Z');

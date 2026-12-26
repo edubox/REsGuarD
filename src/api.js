@@ -1,7 +1,7 @@
 import path from 'node:path';
 import express from 'express';
-import { parsearRepo } from './nombres.js';
-import { describirMotivo } from './motivos.js';
+import { esRadSuelto, nombreCarpeta, parsearRadicle, parsearRepo } from './nombres.js';
+import { describirMotivo, nombreVisible } from './motivos.js';
 
 const DIA = 24 * 60 * 60 * 1000;
 const HORA = 60 * 60 * 1000;
@@ -31,7 +31,7 @@ export function crearApp({ store, almacen, planificador, notificador, tipos, pub
       ...f,
       en_curso: e.enCurso === f.id,
       en_cola: e.cola.includes(f.id),
-      motivo_texto: describirMotivo(f.motivo),
+      motivo_texto: describirMotivo(f.motivo, f.tipo),
       detalle: store.ultimoDetalle(f.id),
       dias_disponibles: f.primera_instantanea ? Math.floor((ahora() - new Date(f.primera_instantanea)) / DIA) : 0,
       ruta: almacen.raiz() ? almacen.rutaFuente(f) : null,
@@ -57,23 +57,53 @@ export function crearApp({ store, almacen, planificador, notificador, tipos, pub
 
   app.get('/api/fuentes', ruta((req, res) => res.json(store.fuentes().map(vista))));
 
-  app.post('/api/fuentes', ruta(async (req, res) => {
-    const { repo, frecuenciaHoras, diasGuardar } = req.body ?? {};
-    const r = parsearRepo(repo);
-    if (!r) throw new ErrorHttp(400, 'Escribe el repositorio como owner/repo o pega su URL de GitHub');
+  function validarPlazos({ frecuenciaHoras, diasGuardar }) {
     if (!entero(frecuenciaHoras, 1, 8760)) throw new ErrorHttp(400, 'La frecuencia debe ser un número entero de horas entre 1 y 8760');
     if (!entero(diasGuardar, 1, 3650)) throw new ErrorHttp(400, 'Los días a guardar deben ser un número entero entre 1 y 3650');
+  }
+
+  function crear(res, datos) {
+    const f = store.crearFuente({ ...datos, ahora: ahora() });
+    planificador.encolar(f.id);
+    res.status(201).json(vista(f));
+  }
+
+  // «nombre» es cómo se llama al repositorio en el mensaje.
+  function errorDeComprobacion(c, nombre, noEncontrado) {
+    if (c.motivo === 'no_encontrado') return new ErrorHttp(404, noEncontrado);
+    if (c.motivo === 'vacio') return new ErrorHttp(422, `${nombre} está vacío: no hay nada que copiar`);
+    return new ErrorHttp(502, `No se pudo comprobar el repositorio: ${c.detalle}`);
+  }
+
+  async function altaRadicle(res, { seed, rid }, { frecuenciaHoras, diasGuardar }) {
+    // El nombre de la carpeta lo pone el seed: el duplicado se mira solo por el rid.
+    const sinRepetir = () => {
+      const f = store.fuentePorRid(rid);
+      if (f) throw new ErrorHttp(409, `${nombreVisible(f)} ya está en la lista`);
+    };
+    sinRepetir();
+    const c = await tipos.radicle.comprobar({ tipo: 'radicle', repo: rid, seed });
+    if (!c.ok) throw errorDeComprobacion(c, `rad:${rid}`, `El seed ${seed} no ofrece el repositorio rad:${rid}`);
+    // Durante la comprobación pudo darse de alta: con otro nombre, la base no lo impediría.
+    sinRepetir();
+    crear(res, { tipo: 'radicle', owner: nombreCarpeta(c.nombre), repo: rid, seed, frecuenciaHoras, diasGuardar });
+  }
+
+  app.post('/api/fuentes', ruta(async (req, res) => {
+    const { repo, frecuenciaHoras, diasGuardar } = req.body ?? {};
+    const rad = parsearRadicle(repo);
+    if (!rad && esRadSuelto(repo)) {
+      throw new ErrorHttp(400, 'Pega la dirección del repositorio en la web de Radicle: un identificador «rad:…» suelto no dice en qué seed buscarlo');
+    }
+    const r = rad ? null : parsearRepo(repo);
+    if (!rad && !r) throw new ErrorHttp(400, 'Escribe el repositorio como owner/repo o pega su dirección de GitHub o de Radicle');
+    validarPlazos({ frecuenciaHoras, diasGuardar });
+    if (rad) return altaRadicle(res, rad, { frecuenciaHoras, diasGuardar });
     if (store.fuentePorRepo('github', r.owner, r.repo)) throw new ErrorHttp(409, `${r.owner}/${r.repo} ya está en la lista`);
 
     const c = await tipos.github.comprobar({ tipo: 'github', ...r });
-    if (!c.ok) {
-      if (c.motivo === 'no_encontrado') throw new ErrorHttp(404, `${r.owner}/${r.repo} no existe o no es público`);
-      if (c.motivo === 'vacio') throw new ErrorHttp(422, `${r.owner}/${r.repo} está vacío: no hay nada que copiar`);
-      throw new ErrorHttp(502, `No se pudo comprobar el repositorio: ${c.detalle}`);
-    }
-    const f = store.crearFuente({ tipo: 'github', ...r, frecuenciaHoras, diasGuardar, ahora: ahora() });
-    planificador.encolar(f.id);
-    res.status(201).json(vista(f));
+    if (!c.ok) throw errorDeComprobacion(c, `${r.owner}/${r.repo}`, `${r.owner}/${r.repo} no existe o no es público`);
+    crear(res, { tipo: 'github', ...r, frecuenciaHoras, diasGuardar });
   }));
 
   app.patch('/api/fuentes/:id', ruta((req, res) => {

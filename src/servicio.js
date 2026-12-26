@@ -4,6 +4,7 @@ import { RAIZ } from './config.js';
 import { abrirStore } from './store.js';
 import { crearAlmacen } from './almacen.js';
 import { crearGithub } from './sources/github.js';
+import { crearRadicle } from './sources/radicle.js';
 import { crearNotificador } from './notifier.js';
 import { crearRunner } from './runner.js';
 import { crearPlanificador } from './scheduler.js';
@@ -11,7 +12,7 @@ import { crearApp } from './api.js';
 
 const HORA = 60 * 60 * 1000;
 
-export async function crearServicio({ config, tipos = { github: crearGithub() }, fetchTelegram, ahora = () => new Date() }) {
+export async function crearServicio({ config, tipos = { github: crearGithub(), radicle: crearRadicle() }, fetchTelegram, ahora = () => new Date() }) {
   await fs.mkdir(config.datos, { recursive: true });
   // Restos de una copia que no terminó (reinicio, OOM): no sirven y ocupan disco local.
   await fs.rm(path.join(config.datos, 'work'), { recursive: true, force: true });

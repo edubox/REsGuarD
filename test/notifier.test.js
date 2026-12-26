@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { abrirStore } from '../src/store.js';
 import { crearNotificador } from '../src/notifier.js';
-import { describirMotivo } from '../src/motivos.js';
+import { describirMotivo, nombreVisible } from '../src/motivos.js';
+import { RID } from './_radicle.js';
 
 const TOKEN = '123456:ABCdefGHIjklMNOpqrSTUvwxYZ0123456789';
 
@@ -33,6 +34,28 @@ test('describirMotivo', () => {
   assert.match(describirMotivo('wiki+release'), /wiki.*release/);
   assert.equal(describirMotivo('algo_nuevo'), 'algo_nuevo');
   assert.equal(describirMotivo(null), '');
+});
+
+test('describirMotivo según el tipo', () => {
+  assert.equal(describirMotivo('no_encontrado', 'radicle'), 'este seed ya no ofrece el repositorio (puede seguir en otros)');
+  assert.equal(describirMotivo('red', 'radicle'), 'no se pudo conectar con el seed');
+  assert.equal(describirMotivo('red'), 'no se pudo conectar con GitHub');
+  assert.equal(describirMotivo('vacio+red', 'radicle'), 'el repositorio está vacío; no se pudo conectar con el seed');
+});
+
+test('nombreVisible: owner/repo en GitHub; proyecto y rid abreviado en Radicle', () => {
+  assert.equal(nombreVisible({ tipo: 'github', owner: 'o', repo: 'r' }), 'o/r');
+  assert.equal(nombreVisible({ tipo: 'radicle', owner: 'proyecto', repo: RID }), 'proyecto (rad:z3gq…azv5)');
+});
+
+test('el aviso de una fuente Radicle usa su nombre y sus motivos', async () => {
+  const { n, enviados, store } = montar();
+  const f = store.crearFuente({ tipo: 'radicle', owner: 'proyecto', repo: RID, seed: 's.test', frecuenciaHoras: 24, diasGuardar: 30, ahora: new Date() });
+  store.actualizarFuente(f.id, { estado: 'error', motivo: 'red' });
+  await n.avisar(store.fuente(f.id));
+  const lineas = enviados[0].cuerpo.text.split('\n');
+  assert.equal(lineas[0], '🔴 REsGuarD · proyecto (rad:z3gq…azv5)');
+  assert.equal(lineas[1], 'no se pudo conectar con el seed');
 });
 
 test('sin configurar no se llama a Telegram', async () => {

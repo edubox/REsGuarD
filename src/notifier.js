@@ -1,13 +1,13 @@
-import { describirMotivo } from './motivos.js';
+import { describirMotivo, nombreVisible } from './motivos.js';
 
 const claveDe = (f) => (f.estado === 'ok' || f.estado === 'pendiente' ? 'ok' : `${f.estado}|${f.motivo}`);
 
 function textoDe(fuente, detalle) {
-  const nombre = `${fuente.owner}/${fuente.repo}`;
+  const nombre = nombreVisible(fuente);
   if (claveDe(fuente) === 'ok') return `✅ REsGuarD · ${nombre}\nVuelve a copiarse con normalidad.`;
   const lineas = [
     `${fuente.estado === 'error' ? '🔴' : '🟡'} REsGuarD · ${nombre}`,
-    describirMotivo(fuente.motivo),
+    describirMotivo(fuente.motivo, fuente.tipo),
   ];
   if (detalle) lineas.push(detalle);
   lineas.push(`Se conserva lo ya guardado. Última instantánea: ${fuente.ultima_instantanea ?? 'ninguna'}`);

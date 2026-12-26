@@ -72,6 +72,9 @@ export function abrirStore(ruta) {
     fuentes: () => db.prepare('SELECT * FROM fuentes ORDER BY owner, repo').all(),
     fuentePorRepo: (tipo, owner, repo) =>
       db.prepare('SELECT * FROM fuentes WHERE tipo = ? AND owner = ? AND repo = ?').get(tipo, owner, repo) ?? null,
+    // En Radicle el repositorio es el rid, venga del seed que venga; en base58 las mayúsculas cuentan.
+    fuentePorRid: (rid) =>
+      db.prepare("SELECT * FROM fuentes WHERE tipo = 'radicle' AND repo = ? COLLATE BINARY").get(rid) ?? null,
     fuentesPendientes: (ahora) =>
       db
         .prepare('SELECT * FROM fuentes WHERE activa = 1 AND (proxima_copia IS NULL OR proxima_copia <= ?) ORDER BY proxima_copia')

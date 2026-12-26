@@ -8,6 +8,7 @@ import { crearAlmacen } from '../src/almacen.js';
 import { crearNotificador } from '../src/notifier.js';
 import { crearApp } from '../src/api.js';
 import { tmp } from './_ayuda.js';
+import { RID } from './_radicle.js';
 
 const TOKEN = '123456:ABCdefGHIjklMNOpqrSTUvwxYZ0123456789';
 const AHORA = new Date('2026-10-20T09:00:00Z');
@@ -20,7 +21,9 @@ async function montar(t, envolver) {
   await almacen.preparar(destino);
   store.ponerAjuste('almacen_raiz', destino);
   const comprobaciones = { respuesta: { ok: true, huella: 'h' } };
-  const tipos = { github: { comprobar: async () => comprobaciones.respuesta } };
+  const comprobadas = [];
+  const comprobar = async (fuente) => { comprobadas.push(fuente); return comprobaciones.respuesta; };
+  const tipos = { github: { comprobar }, radicle: { comprobar } };
   const plan = { enCurso: null, cola: [], encoladas: [] };
   const planificador = {
     encolar: (id) => { plan.encoladas.push(Number(id)); return true; },
@@ -52,7 +55,7 @@ async function montar(t, envolver) {
   };
   const alta = (repo = 'octocat/Hello-World', extra = {}) =>
     pedir('POST', '/api/fuentes', { repo, frecuenciaHoras: 24, diasGuardar: 30, ...extra });
-  return { base, destino, store, almacen, comprobaciones, plan, telegram, pedir, alta, url };
+  return { base, destino, store, almacen, comprobaciones, comprobadas, plan, telegram, pedir, alta, url };
 }
 
 test('POST /api/fuentes crea la fuente, la encola y acepta una URL', async (t) => {
@@ -385,4 +388,92 @@ test('DELETE: si no se pueden borrar las copias, 500 con la ruta y la fuente ya 
   assert.match(r.cuerpo.error, /quitado de la lista/);
   assert.deepEqual(m.store.fuentes(), []);
   assert.equal(existsSync(dir), true);
+});
+
+const WEB = `https://app.radicle.xyz/nodes/seed.radicle.xyz/rad:${RID}`;
+
+test('POST con la dirección web de Radicle crea la fuente con el nombre saneado y la encola', async (t) => {
+  const m = await montar(t);
+  m.comprobaciones.respuesta = { ok: true, huella: 'h', nombre: '../Mi Proyecto' };
+  const r = await m.alta(WEB);
+  assert.equal(r.status, 201);
+  assert.equal(r.cuerpo.tipo, 'radicle');
+  assert.equal(r.cuerpo.owner, 'Mi-Proyecto');
+  assert.equal(r.cuerpo.repo, RID);
+  assert.equal(r.cuerpo.seed, 'seed.radicle.xyz');
+  assert.equal(r.cuerpo.ruta, path.join(m.destino, 'radicle', 'Mi-Proyecto', RID));
+  assert.deepEqual(m.comprobadas, [{ tipo: 'radicle', repo: RID, seed: 'seed.radicle.xyz' }]);
+  assert.deepEqual(m.plan.encoladas, [r.cuerpo.id]);
+});
+
+test('POST de Radicle sin nombre de proyecto: la carpeta se llama «repo»', async (t) => {
+  const m = await montar(t);
+  const r = await m.alta(`https://seed.radicle.xyz/${RID}.git`);
+  assert.equal(r.status, 201);
+  assert.equal(r.cuerpo.owner, 'repo');
+});
+
+test('POST del mismo rid desde otro seed y con otro nombre: 409', async (t) => {
+  const m = await montar(t);
+  m.comprobaciones.respuesta = { ok: true, huella: 'h', nombre: 'proyecto' };
+  assert.equal((await m.alta(WEB)).status, 201);
+  m.comprobaciones.respuesta = { ok: true, huella: 'h', nombre: 'otro' };
+  const r = await m.alta(`https://otro.seed.test/${RID}.git`);
+  assert.equal(r.status, 409);
+  assert.equal(r.cuerpo.error, 'proyecto (rad:z3gq…azv5) ya está en la lista');
+  assert.equal(m.store.fuentes().length, 1);
+});
+
+test('dos altas simultáneas del mismo rid con nombres distintos: solo entra una', async (t) => {
+  const m = await montar(t);
+  let n = 0;
+  let soltar;
+  const ambas = new Promise((r) => { soltar = r; });
+  m.comprobaciones.respuesta = ambas;
+  const altas = [m.alta(WEB), m.alta(`https://otro.seed.test/${RID}.git`)];
+  for (let i = 0; i < 400 && m.comprobadas.length < 2; i++) await new Promise((r) => setTimeout(r, 5));
+  soltar({ ok: true, huella: 'h', get nombre() { return `nombre-${n++}`; } });
+  assert.deepEqual((await Promise.all(altas)).map((r) => r.status).sort(), [201, 409]);
+  assert.equal(m.store.fuentes().length, 1);
+});
+
+test('POST con un «rad:» suelto: 400 que pide la dirección web', async (t) => {
+  const m = await montar(t);
+  const r = await m.alta(`rad:${RID}`);
+  assert.equal(r.status, 400);
+  assert.equal(r.cuerpo.error, 'Pega la dirección del repositorio en la web de Radicle: un identificador «rad:…» suelto no dice en qué seed buscarlo');
+  assert.deepEqual(m.comprobadas, []);
+});
+
+test('POST con algo que no es ni GitHub ni Radicle: 400 que nombra los dos', async (t) => {
+  const m = await montar(t);
+  const r = await m.alta('solo');
+  assert.equal(r.status, 400);
+  assert.equal(r.cuerpo.error, 'Escribe el repositorio como owner/repo o pega su dirección de GitHub o de Radicle');
+});
+
+test('POST de Radicle que no se puede comprobar: 404, 422 o 502 y no se crea', async (t) => {
+  const m = await montar(t);
+  m.comprobaciones.respuesta = { ok: false, motivo: 'no_encontrado', detalle: 'El seed responde HTTP 404' };
+  let r = await m.alta(WEB);
+  assert.equal(r.status, 404);
+  assert.equal(r.cuerpo.error, `El seed seed.radicle.xyz no ofrece el repositorio rad:${RID}`);
+  m.comprobaciones.respuesta = { ok: false, motivo: 'vacio', detalle: '' };
+  r = await m.alta(WEB);
+  assert.equal(r.status, 422);
+  assert.equal(r.cuerpo.error, `rad:${RID} está vacío: no hay nada que copiar`);
+  m.comprobaciones.respuesta = { ok: false, motivo: 'red', detalle: 'timeout' };
+  r = await m.alta(WEB);
+  assert.equal(r.status, 502);
+  assert.equal(r.cuerpo.error, 'No se pudo comprobar el repositorio: timeout');
+  assert.deepEqual(m.store.fuentes(), []);
+  assert.deepEqual(m.plan.encoladas, []);
+});
+
+test('GET /api/fuentes explica el motivo según el tipo de fuente', async (t) => {
+  const m = await montar(t);
+  const { cuerpo: f } = await m.alta(WEB);
+  m.store.actualizarFuente(f.id, { estado: 'error', motivo: 'no_encontrado' });
+  const [g] = (await m.pedir('GET', '/api/fuentes')).cuerpo;
+  assert.equal(g.motivo_texto, 'este seed ya no ofrece el repositorio (puede seguir en otros)');
 });
