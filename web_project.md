@@ -26,12 +26,13 @@ Copias de seguridad periódicas de repositorios públicos de GitHub y de Radicle
 - [x] Fecha de publicación del último release en la tarjeta, con insignia «<48h» si es reciente
 - [x] Copias de repositorios de Radicle (código y último release), probadas contra un seed real
 - [x] Radicle: correcciones de la revisión final
+- [x] Soporte de Radicle desplegado en pm2
+- [x] Token e ID de conversación de Telegram configurados en Ajustes
 
 ## Tareas Pendientes
 
-- [ ] Configurar token e ID de conversación de Telegram en Ajustes
 - [ ] Revisar la web en el navegador (claro, oscuro y móvil)
-- [ ] Desplegar y publicar el soporte de Radicle
+- [ ] Publicar en GitHub el soporte de Radicle
 
 ## Notas
 
