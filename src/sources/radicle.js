@@ -7,6 +7,8 @@ import { cumpleCid, elegirRelease } from './releases-radicle.js';
 const NO_EXISTE = [404, 410, 451];
 const CAUSAS = { sin_https: 'sin dirección https', huella: 'la huella no coincide', descarga: 'fallo al descargar' };
 
+const lista = (v) => (Array.isArray(v) ? v : []);
+
 // Se deja sitio para el prefijo de repetidos dentro de los 255 del sistema de ficheros.
 const nombreAdjunto = (nombre) => nombreSeguro(nombre).slice(-200);
 
@@ -56,12 +58,12 @@ export function crearRadicle({
     return { ok: true, huella: huellaDe(lineas), ...(typeof nombre === 'string' ? { nombre } : {}) };
   }
 
-  // null si el recurso no existe (404).
+  // undefined si el recurso no existe (404).
   async function consultar(url, que) {
     const r = await fetch(url, { headers: cabeceras, signal: AbortSignal.timeout(30_000) });
     if (r.ok) return r.json();
     await r.body?.cancel().catch(() => {});
-    if (r.status === 404) return null;
+    if (r.status === 404) return undefined;
     throw new FalloCopia('release', `HTTP ${r.status} al consultar ${que}`);
   }
 
@@ -81,15 +83,35 @@ export function crearRadicle({
     return causa;
   }
 
-  // Los omitidos que anotó el release.json guardado, o null si no hay uno legible.
-  async function omitidosGuardados(fuente, almacen) {
+  // El release.json guardado, o null si no hay uno legible.
+  async function metaGuardada(fuente, almacen) {
     const json = await almacen.leer(fuente, 'release', 'release.json');
     try {
-      const { omitidos } = JSON.parse(json);
-      return Array.isArray(omitidos) ? omitidos : null;
+      return JSON.parse(json);
     } catch {
       return null;
     }
+  }
+
+  // Los ficheros del release.json que siguen en la copia local y cumplen su CID.
+  // Cualquier fallo de lectura que no sea «no está» aborta: no se puede dar por perdido.
+  async function recuperables(adjuntos, dir, retirados) {
+    const sanos = [];
+    const vistos = new Set(['release.json']);
+    for (const a of lista(adjuntos)) {
+      const { nombre, cid } = a ?? {};
+      if (typeof nombre !== 'string' || nombreSeguro(nombre) !== nombre) continue;
+      if (vistos.has(nombre.toLowerCase()) || retirados.has(cid)) continue;
+      try {
+        if (!(await cumpleCid(path.join(dir, nombre), cid))) continue;
+      } catch (e) {
+        if (e.code === 'ENOENT') continue;
+        throw e;
+      }
+      vistos.add(nombre.toLowerCase());
+      sanos.push({ nombre, cid });
+    }
+    return sanos;
   }
 
   // Devuelve { omitidos, guardado }, con guardado = { id, tag, fecha } si se ha
@@ -97,27 +119,48 @@ export function crearRadicle({
   async function copiarRelease(fuente, { almacen, dirTrabajo }) {
     const base = `${urlApi(fuente.seed)}/repos/rad:${fuente.repo}`;
     const releases = await consultar(`${base}/releases`, 'los releases');
-    if (releases === null) return null;
+    if (releases === undefined) return null;
     if (!Array.isArray(releases)) throw new FalloCopia('release', 'La lista de releases del seed no es válida');
     const delegados = (await consultar(base, 'el repositorio'))?.delegates;
     if (!Array.isArray(delegados)) throw new FalloCopia('release', 'El seed no dice quién es responsable del repositorio');
     const rel = elegirRelease(releases, delegados.map((d) => d?.id));
     if (!rel) return null;
-    if (rel.firma === fuente.release_id) {
-      const omitidos = await omitidosGuardados(fuente, almacen);
-      if (omitidos) return { omitidos };
+    // Un cid que otro artefacto sin retirar sigue publicando no está retirado.
+    const publicados = new Set(rel.artefactos.map((a) => a.cid));
+    const retirados = new Set(rel.retirados.filter((c) => !publicados.has(c)));
+    const anterior = await metaGuardada(fuente, almacen);
+    if (rel.firma === fuente.release_id && Array.isArray(anterior?.omitidos)
+      && !lista(anterior.adjuntos).some((a) => retirados.has(a?.cid))) {
+      return { omitidos: anterior.omitidos };
     }
 
     const dir = path.join(dirTrabajo, 'release');
-    await fs.rm(dir, { recursive: true, force: true });
+    const dirAnterior = path.join(dirTrabajo, 'release-anterior');
     await fs.mkdir(dir, { recursive: true });
+    // Del mismo release no se pierde lo ya guardado, aunque el seed deje de listarlo o de servirlo.
+    let previos = [];
+    if (anterior?.id === rel.id && await almacen.traerDir(fuente, 'release', dirAnterior)) {
+      previos = await recuperables(anterior.adjuntos, dirAnterior, retirados);
+    }
     const adjuntos = [];
     const omitidos = [];
-    const usados = new Set(['release.json']);
+    // Los nombres de lo recuperado quedan reservados antes de descargar nada.
+    const usados = new Set(['release.json', ...previos.map((p) => p.nombre.toLowerCase())]);
+    const conservar = async ({ nombre, cid }) => {
+      const destino = path.join(dir, nombre);
+      await fs.rename(path.join(dirAnterior, nombre), destino);
+      adjuntos.push({ nombre, bytes: (await fs.stat(destino)).size, cid });
+    };
     for (const a of rel.artefactos) {
       const nombre = nombreAdjunto(a.nombre);
+      let i = previos.findIndex((p) => p.cid === a.cid && p.nombre === nombre);
+      if (i < 0) i = previos.findIndex((p) => p.cid === a.cid);
+      if (i >= 0) {
+        await conservar(...previos.splice(i, 1));
+        continue;
+      }
       let nombreFinal = nombre;
-      for (let i = 2; usados.has(nombreFinal.toLowerCase()); i++) nombreFinal = `${i}-${nombre}`;
+      for (let n = 2; usados.has(nombreFinal.toLowerCase()); n++) nombreFinal = `${n}-${nombre}`;
       const destino = path.join(dir, nombreFinal);
       const causa = await bajar(a, destino, nombreFinal);
       if (causa) {
@@ -127,6 +170,7 @@ export function crearRadicle({
       usados.add(nombreFinal.toLowerCase());
       adjuntos.push({ nombre: nombreFinal, bytes: (await fs.stat(destino)).size, cid: a.cid });
     }
+    for (const p of previos) await conservar(p);
     if (adjuntos.length === 0) throw new FalloCopia('release', detalleOmitidos(omitidos));
 
     const meta = {
@@ -134,7 +178,6 @@ export function crearRadicle({
     };
     await fs.writeFile(path.join(dir, 'release.json'), JSON.stringify(meta, null, 2));
     await almacen.reemplazarDir(dir, fuente, 'release');
-    await fs.rm(dir, { recursive: true, force: true });
     // Con un fallo de descarga no se da por copiado: se reintenta la próxima vez.
     const id = omitidos.some((o) => o.causa === 'descarga') ? null : rel.firma;
     return { omitidos, guardado: { id, tag: rel.tag, fecha: rel.fecha } };
@@ -162,8 +205,9 @@ export function crearRadicle({
       }
       if (rel?.omitidos.length > 0) avisos.push({ motivo: 'release', detalle: detalleOmitidos(rel.omitidos) });
     } catch (e) {
-      await fs.rm(path.join(dirTrabajo, 'release'), { recursive: true, force: true });
       avisos.push({ motivo: 'release', detalle: e.detalle ?? e.message });
+    } finally {
+      for (const d of ['release', 'release-anterior']) await fs.rm(path.join(dirTrabajo, d), { recursive: true, force: true });
     }
     return { cambios, avisos, parche };
   }

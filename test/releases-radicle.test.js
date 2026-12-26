@@ -28,6 +28,7 @@ test('el resultado lleva id, título y artefactos; sin tagName, el inicio de oid
   assert.deepEqual(r, {
     id: '1', tag: 'abcdef1', titulo: '1', fecha: '1970-01-01T00:00:01.000Z',
     artefactos: [{ nombre: 'a', cid: 'c-a', urls: ['https://a.test/a'] }],
+    retirados: [],
   });
 });
 test('artefactos de ajenos fuera; si no queda ninguno, cuenta el release anterior', () => {
@@ -97,4 +98,16 @@ test('cumpleCid: un fichero que llega en varios trozos', async () => {
   await fs.writeFile(f, datos);
   const cid = cidDe(Buffer.from(blake3(datos)).toString('hex'));
   assert.equal(await cumpleCid(f, cid), true);
+});
+
+test('retirados: los cid retirados por su autor o un responsable, solo del release elegido', () => {
+  const E = 'did:key:zE';
+  const r = elegirRelease([
+    rel('1', 1, [art('viejo', { retira: [D] })]),
+    rel('2', 2, [
+      art('a'), art('propia', { retira: [D] }), art('otro', { retira: [E] }),
+      art('tercero', { retira: [X] }), art('ajeno', { autor: X, retira: [X, D] }),
+    ]),
+  ], [D, E]);
+  assert.deepEqual(r.retirados, ['c-propia', 'c-otro']);
 });

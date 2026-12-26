@@ -9,11 +9,15 @@ const lista = (v) => (Array.isArray(v) ? v : []);
 const texto = (v) => typeof v === 'string' && v !== '';
 const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
 
+const deResponsables = (release, responsables) =>
+  lista(release.artifacts).filter((a) => texto(a?.cid) && responsables.has(a.author?.id));
+
+// Solo anulan la retirada del autor (que ya es responsable) o la de otro responsable.
+const retirado = (a, responsables) => lista(a.redactions).some((r) => responsables.has(r?.user?.id));
+
 function artefactosDe(release, responsables) {
-  return lista(release.artifacts)
-    .filter((a) => texto(a?.cid) && texto(a.name) && responsables.has(a.author?.id))
-    // Solo anulan la retirada del autor (que ya es responsable) o la de otro responsable.
-    .filter((a) => !lista(a.redactions).some((r) => responsables.has(r?.user?.id)))
+  return deResponsables(release, responsables)
+    .filter((a) => texto(a.name) && !retirado(a, responsables))
     .map((a) => ({
       nombre: a.name,
       cid: a.cid,
@@ -48,6 +52,7 @@ export function elegirRelease(releases, delegados) {
     fecha: fecha.toISOString(),
     firma: firmaDe(r.id, artefactos),
     artefactos,
+    retirados: deResponsables(r, responsables).filter((a) => retirado(a, responsables)).map((a) => a.cid),
   };
 }
 

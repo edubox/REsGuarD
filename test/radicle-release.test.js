@@ -169,6 +169,113 @@ test('ninguno descargable tras uno bueno: aviso y el anterior intacto', async ()
   await assert.rejects(fs.readdir(path.join(e.dirTrabajo, 'release')), { code: 'ENOENT' });
 });
 
+// Un release con `app` y `b` ya guardado, y la lista que el seed da después para el mismo id.
+async function conDosGuardados(despues) {
+  const e = await conRelease([art('app', 'UNO'), art('b', 'DOS')], { [url('app')]: fichero('UNO'), [url('b')]: fichero('DOS') });
+  await copiarUna(e, M1);
+  e.fetch.rutas[RELEASES] = releases(despues);
+  e.fetch.llamadas.length = 0;
+  return e;
+}
+const retirado = (artefacto, por = DELEGADO) => ({ ...artefacto, redactions: [{ user: { id: por }, reason: 'r' }] });
+const adjuntos = async (e) => (await meta(e)).adjuntos.map((a) => [a.nombre, a.cid]);
+const DOS_ENTEROS = [['app', cid('UNO')], ['b', cid('DOS')]];
+
+async function intactos(e, r) {
+  assert.deepEqual(r.avisos, []);
+  assert.deepEqual(await guardados(e), ['app', 'b', 'release.json']);
+  assert.equal(await leer(e, 'app'), 'UNO');
+  assert.equal(await leer(e, 'b'), 'DOS');
+  assert.deepEqual(await adjuntos(e), DOS_ENTEROS);
+  assert.deepEqual((await meta(e)).omitidos, []);
+  assert.match(r.parche.release_id, /^[0-9a-f]{64}$/);
+  assert.deepEqual(await fs.readdir(e.dirTrabajo), []);
+}
+
+test('mismo release, un artefacto pierde sus direcciones: se conserva lo guardado', async () => {
+  const e = await conDosGuardados([art('app', 'UNO', []), art('b', 'DOS')]);
+  await intactos(e, await copiarUna(e, M2));
+  assert.deepEqual(descargadas(e), []);
+});
+
+test('mismo release, un artefacto desaparece de la lista: se conserva lo guardado', async () => {
+  const e = await conDosGuardados([art('app', 'UNO')]);
+  await intactos(e, await copiarUna(e, M2));
+  assert.deepEqual(descargadas(e), []);
+});
+
+test('mismo release, el seed ya no sirve un fichero guardado: no se descarga ni se pierde', async () => {
+  const e = await conDosGuardados([art('app', 'UNO', [url('caida')]), art('b', 'DOS')]);
+  await intactos(e, await copiarUna(e, M2));
+  assert.deepEqual(descargadas(e), []);
+});
+
+test('reintento tras release_id null: lo ya guardado se reutiliza aunque ahora falle', async () => {
+  const e = await conRelease([art('app', 'UNO'), art('b', 'DOS')], { [url('app')]: fichero('UNO') });
+  await copiarUna(e, M1);
+  assert.equal(e.fuente.release_id, null);
+  e.fetch.rutas[url('app')] = { status: 500 };
+  e.fetch.rutas[url('b')] = fichero('DOS');
+  e.fetch.llamadas.length = 0;
+  await intactos(e, await copiarUna(e, M2));
+  assert.deepEqual(descargadas(e), [url('b')]);
+});
+
+test('un fichero guardado que ya no cumple su huella no se reutiliza', async () => {
+  const e = await conDosGuardados([art('app', 'UNO'), art('c', 'TRES')]);
+  e.fetch.rutas[url('c')] = fichero('TRES');
+  await fs.writeFile(path.join(dirRelease(e), 'app'), 'podrido');
+  await fs.writeFile(path.join(dirRelease(e), 'b'), 'podrido');
+  const r = await copiarUna(e, M2);
+  assert.deepEqual(r.avisos, []);
+  assert.deepEqual(await guardados(e), ['app', 'c', 'release.json']);
+  assert.equal(await leer(e, 'app'), 'UNO');
+});
+
+test('un fichero retirado por un responsable no se arrastra', async () => {
+  const e = await conDosGuardados([art('app', 'UNO'), retirado(art('b', 'DOS'))]);
+  const r = await copiarUna(e, M2);
+  assert.deepEqual(r.avisos, []);
+  assert.deepEqual(await guardados(e), ['app', 'release.json']);
+  assert.deepEqual(await adjuntos(e), [['app', cid('UNO')]]);
+});
+
+test('una retirada de un tercero no quita el fichero', async () => {
+  const e = await conDosGuardados([art('app', 'UNO'), retirado(art('b', 'DOS'), 'did:key:zX')]);
+  await copiarUna(e, M2);
+  assert.deepEqual(await guardados(e), ['app', 'b', 'release.json']);
+});
+
+test('retirada que llega cuando el artefacto ya no se listaba (misma firma): se quita', async () => {
+  const e = await conDosGuardados([art('app', 'UNO')]);
+  await copiarUna(e, M2);
+  const firma = e.fuente.release_id;
+  e.fetch.rutas[RELEASES] = releases([art('app', 'UNO'), retirado(art('b', 'DOS'))]);
+  const r = await copiarUna(e, '2026-10-14T090000Z');
+  assert.equal(r.parche.release_id, firma);
+  assert.deepEqual(await guardados(e), ['app', 'release.json']);
+});
+
+test('nombres: un fichero nuevo no pisa a uno arrastrado ni a uno reutilizado', async () => {
+  // `app` (UNO) deja de listarse; `b` (DOS) se reutiliza, y llegan otros dos con esos nombres.
+  const e = await conDosGuardados([art('app', 'TRES', [url('3')]), art('b', 'CUATRO', [url('4')]), art('b', 'DOS')]);
+  e.fetch.rutas[url('3')] = fichero('TRES');
+  e.fetch.rutas[url('4')] = fichero('CUATRO');
+  const r = await copiarUna(e, M2);
+  assert.deepEqual(r.avisos, []);
+  assert.deepEqual(await guardados(e), ['2-app', '2-b', 'app', 'b', 'release.json']);
+  for (const [nombre, contenido] of [['app', 'UNO'], ['b', 'DOS'], ['2-app', 'TRES'], ['2-b', 'CUATRO']]) {
+    assert.equal(await leer(e, nombre), contenido, nombre);
+  }
+});
+
+test('release con otro id: no se arrastra nada del anterior', async () => {
+  const e = await conDosGuardados([]);
+  e.fetch.rutas[RELEASES] = releases([art('app', 'UNO')], { id: 'r2', createdAt: 2000 });
+  await copiarUna(e, M2);
+  assert.deepEqual(await guardados(e), ['app', 'release.json']);
+});
+
 test('sin releases (404 o ninguno válido): ni carpeta ni aviso', async () => {
   for (const ruta of [{ status: 404 }, { json: [] }, releases([art('app', 'UNO')], { creator: { id: 'did:key:zX' } })]) {
     const e = await escenarioRadicle({ rutas: { [RELEASES]: ruta } });
@@ -192,7 +299,7 @@ test('404 en releases y después 404 del repo entero: lo guardado sigue', async 
 test('API de releases o delegados inservible: el código se copia, aviso y el release queda', async () => {
   const casos = [
     [RELEASES, { status: 500 }], [RELEASES, { error: 'ENOTFOUND' }], [RELEASES, { json: { no: 'lista' } }],
-    [RELEASES, { cuerpo: '<html>' }], [RUTA, { json: {} }], [RUTA, { json: { delegates: 'x' } }], [RUTA, { status: 500 }],
+    [RELEASES, { cuerpo: '<html>' }], [RELEASES, { cuerpo: 'null' }], [RUTA, { json: {} }], [RUTA, { json: { delegates: 'x' } }], [RUTA, { status: 500 }],
   ];
   for (const [ruta, respuesta] of casos) {
     const e = await conUnoGuardado();
