@@ -32,6 +32,7 @@ Copias de seguridad periódicas de repositorios públicos de GitHub y de Radicle
 
 ## Tareas Pendientes
 
+- [ ] Página de cada repositorio y descargas desde el navegador
 - [ ] Revisar la web en el navegador (claro, oscuro y móvil)
 
 ## Notas
