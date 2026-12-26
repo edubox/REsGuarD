@@ -1,40 +1,21 @@
-import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { existsSync, createWriteStream } from 'node:fs';
 import path from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import { git } from '../git.js';
 import { FalloCopia } from '../errores.js';
+import { descargar, espejar, huellaDe, nombreSeguro, refs, verificarBundle } from './comun.js';
+
+export { nombreSeguro };
 
 const NO_EXISTE = [404, 410, 451];
-const REFSPECS = ['+refs/heads/*:refs/heads/*', '+refs/tags/*:refs/tags/*'];
-
-// Nombre de fichero plano y sin sorpresas para un adjunto cuyo nombre viene de fuera.
-export function nombreSeguro(nombre) {
-  const n = String(nombre).replaceAll('\\', '/').split('/').pop().replace(/[^A-Za-z0-9._+-]/g, '_');
-  if (n === '') return '_adjunto';
-  if (n === '.' || n === '..' || n.toLowerCase() === 'release.json') return `_${n}`;
-  return n;
-}
 
 export function crearGithub({
   fetch = globalThis.fetch,
   api = 'https://api.github.com',
   urlRepo = (owner, repo) => `https://github.com/${owner}/${repo}.git`,
   urlWiki = (owner, repo) => `https://github.com/${owner}/${repo}.wiki.git`,
-  verificar = (bundle, cwd) => git(['bundle', 'verify', '-q', bundle], { cwd }),
+  verificar = verificarBundle,
   inactividadMs = 120_000,
 } = {}) {
   const cabeceras = { 'User-Agent': 'resguard', Accept: 'application/vnd.github+json' };
-
-  // Solo ramas y etiquetas: las referencias de pull requests quedan fuera.
-  async function refs(url) {
-    const salida = await git(['ls-remote', '--heads', '--tags', url], { timeout: 120_000 });
-    return salida.split('\n').filter(Boolean).sort();
-  }
-
-  const huellaDe = (lineas) => createHash('sha256').update(lineas.join('\n')).digest('hex');
 
   async function comprobar(fuente) {
     let fallosApi = null;
@@ -65,94 +46,6 @@ export function crearGithub({
     return { ok: true, huella: huellaDe(lineas) };
   }
 
-  // El HEAD del espejo apunta a la rama por defecto del origen para que
-  // `git clone <bundle>` saque esa rama.
-  async function fijarHead(local, url) {
-    try {
-      const salida = await git(['ls-remote', '--symref', url, 'HEAD'], { timeout: 120_000 });
-      const m = salida.match(/^ref: (refs\/heads\/\S+)\tHEAD/m);
-      if (m) await git(['symbolic-ref', 'HEAD', m[1]], { cwd: local });
-    } catch {
-      // sin HEAD el bundle sigue conteniendo todas las ramas
-    }
-  }
-
-  // Sin --prune, una rama o etiqueta que el origen borró sigue en el espejo. Si
-  // el origen crea después otra que choca con ella (`a` frente a `a/b`: git no
-  // puede tener las dos), el fetch fallaría para siempre. La antigua se aparta,
-  // sin perderla, a refs/conservadas/<marca>/…; las que no chocan no se tocan.
-  // Todo ocurre en la copia local: el almacén solo cambia si la copia termina.
-  async function apartarConflictos(local, remotas, marca) {
-    const salida = await git(['for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads', 'refs/tags'], { cwd: local });
-    for (const linea of salida.split('\n').filter(Boolean)) {
-      const corte = linea.indexOf(' ');
-      const sha = linea.slice(0, corte);
-      const ref = linea.slice(corte + 1);
-      if (remotas.has(ref)) continue;
-      let choca = false;
-      for (const r of remotas) {
-        if (r.startsWith(`${ref}/`) || ref.startsWith(`${r}/`)) {
-          choca = true;
-          break;
-        }
-      }
-      if (!choca) continue;
-      // Primero se crea la conservada y solo después se borra la original.
-      await git(['update-ref', `refs/conservadas/${marca}/${ref.slice('refs/'.length)}`, sha], { cwd: local });
-      await git(['update-ref', '-d', ref, sha], { cwd: local });
-    }
-  }
-
-  // Trae el espejo del almacén, lo actualiza en local, publica una instantánea
-  // si hay cambios y devuelve el espejo. Git nunca toca el almacén.
-  async function espejar({ fuente, almacen, dirTrabajo, nombre, tipo, url, huella, huellaAnterior, marca }) {
-    const local = path.join(dirTrabajo, nombre);
-    let dañado = false;
-    if (await almacen.traerDir(fuente, nombre, local)) {
-      try {
-        await git(['fsck', '--connectivity-only'], { cwd: local });
-      } catch {
-        dañado = true;
-        await fs.rm(local, { recursive: true, force: true });
-      }
-    }
-    if (!existsSync(local)) await git(['init', '--bare', '-q', local]);
-    let remotas;
-    try {
-      remotas = new Set((await refs(url)).map((l) => l.split('\t')[1]).filter((r) => r && !r.endsWith('^{}')));
-    } catch (e) {
-      throw new FalloCopia('red', e.message);
-    }
-    await apartarConflictos(local, remotas, marca);
-    try {
-      // Sin --prune: lo que se borra en el origen se conserva aquí.
-      // gc.auto=0: el gc automático corre en segundo plano y chocaría con la copia al almacén.
-      await git(['-c', 'gc.auto=0', 'fetch', '-q', url, ...REFSPECS], { cwd: local });
-    } catch (e) {
-      throw new FalloCopia('red', e.message);
-    }
-    await git(['-c', 'gc.autoDetach=false', 'gc', '--auto', '-q'], { cwd: local });
-    await fijarHead(local, url);
-
-    const hayInstantanea = (await almacen.instantaneas(fuente)).some((i) => i.tipo === tipo);
-    let cambios = false;
-    if (huella !== huellaAnterior || !hayInstantanea) {
-      const bundle = path.join(dirTrabajo, `${marca}.${tipo}.bundle`);
-      await git(['bundle', 'create', '-q', bundle, '--all'], { cwd: local });
-      try {
-        await verificar(bundle, local);
-      } catch (e) {
-        throw new FalloCopia('bundle_invalido', e.message);
-      }
-      await almacen.publicarInstantanea(fuente, bundle);
-      await fs.rm(bundle, { force: true });
-      cambios = true;
-    }
-    await almacen.llevarDir(local, fuente, nombre);
-    await fs.rm(local, { recursive: true, force: true });
-    return { cambios, dañado };
-  }
-
   // Que no haya wiki es lo normal: se omite sin avisar.
   async function copiarWiki(fuente, { almacen, dirTrabajo, marca }) {
     const url = urlWiki(fuente.owner, fuente.repo);
@@ -166,37 +59,9 @@ export function crearGithub({
     const huella = huellaDe(lineas);
     const r = await espejar({
       fuente, almacen, dirTrabajo, nombre: 'wiki.git', tipo: 'wiki', url,
-      huella, huellaAnterior: fuente.huella_wiki, marca,
+      huella, huellaAnterior: fuente.huella_wiki, marca, verificar,
     });
     return { cambios: r.cambios, huella };
-  }
-
-  // Descarga un adjunto a disco. Si pasan inactividadMs sin recibir ni un byte se aborta.
-  async function descargar(url, destino, nombre) {
-    const ac = new AbortController();
-    let t;
-    const armar = () => {
-      clearTimeout(t);
-      t = setTimeout(() => ac.abort(), inactividadMs);
-    };
-    armar();
-    try {
-      const d = await fetch(url, { headers: { 'User-Agent': 'resguard' }, signal: ac.signal });
-      if (!d.ok || !d.body) {
-        await d.body?.cancel();
-        throw new FalloCopia('release', `HTTP ${d.status} al descargar ${nombre}`);
-      }
-      const entrada = Readable.fromWeb(d.body);
-      entrada.on('data', armar);
-      await pipeline(entrada, createWriteStream(destino), { signal: ac.signal });
-    } catch (e) {
-      if (ac.signal.aborted) {
-        throw new FalloCopia('release', `${nombre}: la descarga se quedó sin datos durante ${inactividadMs} ms`);
-      }
-      throw e;
-    } finally {
-      clearTimeout(t);
-    }
   }
 
   // Devuelve { id, tag, fecha } si ha descargado el release; { fecha } si es el
@@ -234,7 +99,7 @@ export function crearGithub({
       for (let i = 2; usados.has(nombreFinal.toLowerCase()); i++) nombreFinal = `${i}-${nombre}`;
       usados.add(nombreFinal.toLowerCase());
       const destino = path.join(dir, nombreFinal);
-      await descargar(a.browser_download_url, destino, nombreFinal);
+      await descargar({ fetch, url: a.browser_download_url, destino, nombre: nombreFinal, inactividadMs });
       const { size } = await fs.stat(destino);
       if (typeof a.size === 'number' && size !== a.size) {
         throw new FalloCopia('release', `${nombreFinal}: ${size} bytes descargados, se esperaban ${a.size}`);
@@ -255,7 +120,7 @@ export function crearGithub({
     const avisos = [];
     const codigo = await espejar({
       fuente, almacen, dirTrabajo, nombre: 'mirror.git', tipo: 'code',
-      url: urlRepo(fuente.owner, fuente.repo), huella, huellaAnterior: fuente.huella_refs, marca,
+      url: urlRepo(fuente.owner, fuente.repo), huella, huellaAnterior: fuente.huella_refs, marca, verificar,
     });
     const parche = { huella_refs: huella };
     let cambios = codigo.cambios;
