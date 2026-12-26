@@ -138,6 +138,12 @@ export function crearAlmacen({ raiz }) {
     return existsSync(path.join(rutaFuente(f), nombre, fichero));
   }
 
+  // Contenido de texto de uno de esos ficheros, o null si no está.
+  async function leer(f, nombre, fichero) {
+    if (!(await existe(f, nombre, fichero))) return null;
+    return fs.readFile(path.join(rutaFuente(f), nombre, fichero), 'utf8');
+  }
+
   async function llevarDir(origen, f, nombre) {
     dirValido(nombre);
     await exigirMarca();
@@ -230,7 +236,7 @@ export function crearAlmacen({ raiz }) {
   }
 
   return {
-    raiz: raizActual, preparar, disponible, hayMarca, rutaFuente, existe, traerDir, llevarDir, reemplazarDir, publicarInstantanea,
+    raiz: raizActual, preparar, disponible, hayMarca, rutaFuente, existe, leer, traerDir, llevarDir, reemplazarDir, publicarInstantanea,
     instantaneas, borrarInstantanea, medir, libre, borrarFuente,
   };
 }

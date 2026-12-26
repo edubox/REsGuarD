@@ -116,7 +116,8 @@ export async function espejar({ fuente, almacen, dirTrabajo, nombre, tipo, url, 
 }
 
 // Descarga un adjunto a disco. Si pasan inactividadMs sin recibir ni un byte se aborta.
-export async function descargar({ fetch, url, destino, nombre, inactividadMs }) {
+// Con soloHttps, falla si las redirecciones acaban fuera de https.
+export async function descargar({ fetch, url, destino, nombre, inactividadMs, soloHttps = false }) {
   const ac = new AbortController();
   let t;
   const armar = () => {
@@ -129,6 +130,10 @@ export async function descargar({ fetch, url, destino, nombre, inactividadMs }) 
     if (!d.ok || !d.body) {
       await d.body?.cancel();
       throw new FalloCopia('release', `HTTP ${d.status} al descargar ${nombre}`);
+    }
+    if (soloHttps && new URL(d.url || url).protocol !== 'https:') {
+      await d.body.cancel();
+      throw new FalloCopia('release', `${nombre}: la descarga redirige fuera de https`);
     }
     const entrada = Readable.fromWeb(d.body);
     entrada.on('data', armar);

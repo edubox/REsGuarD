@@ -37,7 +37,7 @@ export async function borrarRama(origen, rama) {
   await git(['update-ref', '-d', `refs/heads/${rama}`], { cwd: origen.bare });
 }
 
-// rutas: { '/repos/o/r': { status, json, cuerpo, error } }. La clave puede ser el pathname o la URL completa.
+// rutas: { '/repos/o/r': { status, json, cuerpo, error, urlFinal } }. La clave puede ser el pathname o la URL completa.
 export function falsoFetch(rutas = {}) {
   const llamadas = [];
   const opciones = [];
@@ -48,7 +48,10 @@ export function falsoFetch(rutas = {}) {
     const r = rutas[texto] ?? rutas[new URL(texto).pathname];
     if (!r) return new Response('{"message":"Not Found"}', { status: 404 });
     if (r.error) throw new Error(r.error);
-    return new Response(r.cuerpo ?? JSON.stringify(r.json ?? {}), { status: r.status ?? 200 });
+    const res = new Response(r.cuerpo ?? JSON.stringify(r.json ?? {}), { status: r.status ?? 200 });
+    // La URL final tras las redirecciones; el `fetch` de verdad siempre la trae.
+    if (r.urlFinal) Object.defineProperty(res, 'url', { value: r.urlFinal });
+    return res;
   };
   f.llamadas = llamadas;
   f.opciones = opciones;

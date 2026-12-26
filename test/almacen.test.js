@@ -230,6 +230,24 @@ test('existe: solo lectura, dice si un fichero está en una carpeta de la fuente
   }
 });
 
+test('leer: contenido del fichero, null si no está, y no lee sin la marca', async () => {
+  const { base, almacen } = await nuevo();
+  assert.equal(await almacen.leer(F, 'release', 'release.json'), null);
+  assert.equal(existsSync(almacen.rutaFuente(F)), false);
+  const local = path.join(base, 'local');
+  await fs.mkdir(local);
+  await fs.writeFile(path.join(local, 'release.json'), '{"a":"ñ"}');
+  await almacen.reemplazarDir(local, F, 'release');
+  assert.equal(await almacen.leer(F, 'release', 'release.json'), '{"a":"ñ"}');
+  assert.equal(await almacen.leer(F, 'release', 'otro.json'), null);
+  await assert.rejects(almacen.leer(F, 'snapshots', 'x'), /no válido/);
+  for (const mal of ['../release/release.json', '..', '.', '', 'a/b']) {
+    await assert.rejects(almacen.leer(F, 'release', mal), /no válido/, mal);
+  }
+  await fs.rm(path.join(base, 'nas', '.resguard'));
+  await assert.rejects(almacen.leer(F, 'release', 'release.json'), (e) => e instanceof FalloCopia && e.motivo === 'almacen');
+});
+
 test('medir suma por categoría y da ceros si no hay nada', async () => {
   const { base, almacen } = await nuevo();
   assert.deepEqual(await almacen.medir(F), { espejo: 0, instantaneas: 0, release: 0 });
