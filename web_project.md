@@ -29,7 +29,7 @@ Copias de seguridad periódicas de repositorios públicos de GitHub (código, wi
 
 - [ ] Configurar token e ID de conversación de Telegram en Ajustes
 - [ ] Revisar la web en el navegador (claro, oscuro y móvil)
-- [ ] Copias de repositorios de Radicle (código y último build): diseño escrito, pendiente de aprobar
+- [ ] Copias de repositorios de Radicle (código y último build): diseño aprobado y plan escrito
 
 ## Notas
 
