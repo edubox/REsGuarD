@@ -15,6 +15,7 @@
   "dependencies": {
     "@noble/hashes": "2.5.1",
     "better-sqlite3": "11.10.0",
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "yazl": "3.3.1"
   }
 }
