@@ -47,3 +47,10 @@ export async function copiarUna(e, marca) {
   Object.assign(e.fuente, r.parche);
   return r;
 }
+
+// CIDv1 `raw` + BLAKE3-256 en multibase base32, a partir de la huella en hexadecimal.
+export function cidDe(digestHex) {
+  const bytes = Buffer.from(`01551e20${digestHex}`, 'hex');
+  const bits = [...bytes].map((b) => b.toString(2).padStart(8, '0')).join('');
+  return 'b' + bits.match(/.{1,5}/g).map((q) => 'abcdefghijklmnopqrstuvwxyz234567'[parseInt(q.padEnd(5, '0'), 2)]).join('');
+}
